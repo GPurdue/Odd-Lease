@@ -1,6 +1,6 @@
 import json,re,pathlib
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-src=open(ROOT/'index.html').read()
+src=open(ROOT/'src'/'index.html').read()
 js=src[src.index('<script>')+8:]
 head=js[js.index('(()=>{')+6:js.index('/* ---------- Traits')]
 seg1=js[js.index('/* ---------- Traits'):js.index('/* ---------- Persistence')]
@@ -164,5 +164,5 @@ run();
 })();
 </script>
 '''
-open(ROOT/'gallery.html','w').write(page)
+open(ROOT/'src'/'gallery.html','w').write(page)
 print(len(page))
