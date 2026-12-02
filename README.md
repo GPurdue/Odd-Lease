@@ -2,6 +2,10 @@
 
 A cosy pixel-art puzzle game for the phone. You are the new tenant at 13 Wickery Lane, and the landlord has vanished. Each night a strange new resident arrives, and you decide which flat they live in. Neighbours affect each other, most traits start hidden, and if too many residents are unhappy the building wakes up.
 
+## Other projects in this repo
+
+- `borderland-guild/` - **The Borderland Guild**, a Godot 4 prototype of a road-and-carrier economy game for phones. See its own README.
+
 ## Files
 
 | Path | What it is |
