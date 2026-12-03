@@ -255,11 +255,13 @@ func farm_room(q: Vector2i) -> int:
 func flag_long_roads() -> void:
 	await tap_button("flag")
 	var done = true
-	for pass_n in 6:
+	var tried = {}
+	for pass_n in 24:
 		done = true
 		for r in game.roads:
-			if r.path.size() >= 6:
-				var p: Vector2i = r.path[3]
+			var p: Vector2i = r.path[r.path.size() / 2]
+			if r.path.size() >= 6 and not tried.has(p):
+				tried[p] = true
 				game.cam.position = game._node_pos(p)
 				game._clamp_cam()
 				await process_frame
