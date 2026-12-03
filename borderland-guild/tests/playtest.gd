@@ -164,7 +164,7 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 				joins.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(f)) < Vector2(b).distance_to(Vector2(f)))
 				game.occ[p] = "building"
 				var found = null
-				for q in joins.slice(0, 16):
+				for q in joins.slice(0, 40 if type == "watchtower" else 16):
 					if acceptable_route(f, q, 3 if type == "watchtower" else 1):
 						found = q
 						break
@@ -426,7 +426,12 @@ func _run() -> void:
 	await tap_button("speed")
 	await tap_button("speed")
 
-	# 4c. Outside the land nothing can be built; watchtowers push it out to the rocky wastes,
+	await wait_game(45.0)
+	print("t=45s  ", status())
+	check(building("woodcutter").get("built", false) and building("forester").get("built", false) and building("sawmill").get("built", false), "all three buildings finished")
+	await shot("03_running")
+
+	# 4d. Outside the land nothing can be built; watchtowers push it out to the rocky wastes,
 	#     then a mine goes on each seam.
 	var far = nearest_seam("coal", hq_tile)
 	check(not game.owned.has(far) and game._build_problem(far + Vector2i(0, -1), "coalmine").begins_with("Outside"), "the wastes start outside your land")
@@ -447,11 +452,10 @@ func _run() -> void:
 	game.cam.position = game._node_pos((far + hq_tile) / 2)
 	game._clamp_cam()
 	await shot("02c_land")
+	game.cam.zoom = Vector2(1.815, 1.815)
+	game.cam.position = game._node_pos(wc)
+	game._clamp_cam()
 
-	await wait_game(45.0)
-	print("t=45s  ", status())
-	check(building("woodcutter").get("built", false) and building("forester").get("built", false) and building("sawmill").get("built", false), "all three buildings finished")
-	await shot("03_running")
 
 	# 4b. Tapping a building shows the area it works; tapping it again hides it.
 	await tap_button("road")
@@ -602,7 +606,7 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> vo
 			reach = minf(reach, Vector2(src[0]).distance_to(Vector2(target)))
 		var cands = []
 		for t in game.owned:
-			if game._build_problem(t, "watchtower") == "" and Vector2(t).distance_to(Vector2(target)) < reach - 1.0:
+			if game._build_problem(t, "watchtower") == "" and Vector2(t).distance_to(Vector2(target)) < reach - 0.5:
 				cands.append(t)
 		cands.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(target)) < Vector2(b).distance_to(Vector2(target)))
 		var at = Vector2i(-1, -1)
