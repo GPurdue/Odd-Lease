@@ -2026,10 +2026,10 @@ func _dispatch_from_hq() -> void:
 		var r = _first_road(hq.flag, b.flag)
 		for t in b.req.keys():
 			while b.req[t] > 0 and hq.stock.get(t, 0) > held.get(t, 0) \
-					and f.goods.filter(func(g): return g.road == r).size() < HQ_QUEUE:
+					and f.goods.filter(func(g): return g.road == r and g.has("hq")).size() < HQ_QUEUE:
 				hq.stock[t] -= 1
 				_assign(b, t)
-				_spawn_good(t, b.id, hq.flag)
+				_spawn_good(t, b.id, hq.flag, true)
 			if b.req[t] > 0:
 				held[t] = held.get(t, 0) + b.req[t]
 
@@ -2073,8 +2073,10 @@ func _flush_outputs() -> void:
 			_spawn_good(t, dest.id, b.flag)
 
 
-func _spawn_good(type: String, dest_id: int, fpos: Vector2i) -> void:
+func _spawn_good(type: String, dest_id: int, fpos: Vector2i, from_hq := false) -> void:
 	var g = {"type": type, "dest": dest_id, "road": -1}
+	if from_hq:
+		g.hq = true   # waiting at the HQ flag; counted against HQ_QUEUE until picked up
 	_arrive(g, fpos)
 
 
@@ -2121,6 +2123,7 @@ func _take(r: Dictionary, end_pos: Vector2i) -> bool:
 	for i in goods.size():
 		if goods[i].road == r.id:
 			r.hand = goods[i]
+			r.hand.erase("hq")
 			goods.remove_at(i)
 			return true
 	return false
