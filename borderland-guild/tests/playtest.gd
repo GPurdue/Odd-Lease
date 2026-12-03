@@ -483,8 +483,9 @@ func _run() -> void:
 		var thick = hq_tile
 		var best = 9999
 		for t in game.trees:
-			if game.trees.filter(func(u): return game._dist(u, t) <= game.HUNT_RADIUS).size() >= game.HUNT_MIN_TREES + 6 \
-					and game._dist(t, hq_tile) < best:
+			t = t + Vector2i(0, 1)   # an open tile in among the trees
+			if game._in_bounds(t) and not game.occ.has(t) and game._dist(t, hq_tile) < best \
+					and game.trees.filter(func(u): return game._dist(u, t) <= game.HUNT_RADIUS).size() >= game.HUNT_MIN_TREES + 4:
 				thick = t
 				best = game._dist(t, hq_tile)
 		check(await expand_to(thick, "hunter", hunt_ok, 4), "watchtowers reached a forest for the hunter")
@@ -670,7 +671,7 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bo
 			waited += 5
 		var before = game.owned.size()
 		if not tower.built:
-			print("note: tower has %s, HQ has %s" % [tower.have, game.buildings[game.hq_id].stock])
+			print("note: tower has %s, wants %s, reachable %s, HQ has %s" % [tower.have, tower.req, game._reachable(game.buildings[game.hq_id].flag, tower.flag), game.buildings[game.hq_id].stock])
 		check(tower.built, "watchtower at %s finished (%ds)" % [at, waited])
 		print("note: tower %d at %s built after %ds, land %d tiles" % [step + 1, at, waited, before])
 		if not tower.built:
