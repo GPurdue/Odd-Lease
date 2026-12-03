@@ -164,8 +164,8 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 				joins.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(f)) < Vector2(b).distance_to(Vector2(f)))
 				game.occ[p] = "building"
 				var found = null
-				for q in joins.slice(0, 40 if type in ["watchtower", "fisher"] else 16):
-					if acceptable_route(f, q, 3 if type in ["watchtower", "fisher"] else 1):
+				for q in joins.slice(0, 40 if type in ["watchtower", "fisher", "woodcutter"] else 16):
+					if acceptable_route(f, q, 3 if type in ["watchtower", "fisher", "woodcutter"] else 1):
 						found = q
 						break
 				game.occ.erase(p)
@@ -399,7 +399,12 @@ func _run() -> void:
 	#     build on your own land, and towers make more of it.
 	var first_seam = nearest_seam("coal", hq.pos)
 	check(not game.owned.has(first_seam) and game._build_problem(first_seam + Vector2i(0, -1), "coalmine").begins_with("Outside"), "the wastes start outside your land")
-	check((await place_tower(first_seam)).x >= 0, "a watchtower goes up towards the wastes")
+	var tower0 = await place_tower(first_seam)
+	check(tower0.x >= 0, "a watchtower goes up towards the wastes")
+	# If trees wall in the land it will give, a woodcutter beside it clears the way.
+	if tower0.x >= 0 and boxed_in(tower0, first_seam):
+		var cutter = await place_joined("woodcutter", tower0, 5, func(q): return game._nearest_tree(q, 2) != null)
+		print("note: the way past %s is walled in by trees; woodcutter at %s" % [tower0, cutter])
 
 	# 4b. The food and stone chain: quarry by the rocks, then well, farm, mill and bakery,
 	#     each joined to the road network. Zoom out a little first to see more of the map.
@@ -421,7 +426,7 @@ func _run() -> void:
 		["smelter", hq_tile + Vector2i(-3, 4), 5, func(q): return clear_of_farm(q)],
 		["toolmaker", hq_tile + Vector2i(3, -4), 5, func(q): return clear_of_farm(q)],
 		["smokehouse", hq_tile + Vector2i(-4, 3), 7, func(q): return clear_of_farm(q)],
-		["hunter", hq_tile + Vector2i(0, 6), 8, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 2],
+		["hunter", hq_tile, 8, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1],
 	]
 	for c in chain:
 		await place_joined(c[0], c[1], c[2], c[3])
@@ -670,6 +675,31 @@ func place_tower(target: Vector2i) -> Vector2i:
 		if not plan_site(c, 0, func(_q): return true, "watchtower").is_empty():
 			return await place_joined("watchtower", c, 0, func(_q): return true)
 	return Vector2i(-1, -1)
+
+
+# Whether the land a tower at `at` will claim has no spot nearer `target` that a road from
+# the tower's flag could reach.
+func boxed_in(at: Vector2i, target: Vector2i) -> bool:
+	var walk = walk_field(target)
+	var added = []
+	for dy in range(-6, 7):
+		for dx in range(-6, 7):
+			var t = at + Vector2i(dx, dy)
+			if game._in_bounds(t) and not game.owned.has(t) and Vector2(dx, dy).length() <= game.LAND_TOWER:
+				game.owned[t] = true
+				added.append(t)
+	var boxed = true
+	for t in game.owned:
+		if walk.get(t, 9999) < walk.get(at, 9999) - 1 and game._build_problem(t, "watchtower") == "":
+			game.occ[t] = "building"
+			var route = game._find_path(t + Vector2i(0, 1), at + Vector2i(0, 1))
+			game.occ.erase(t)
+			if not route.is_empty():
+				boxed = false
+				break
+	for t in added:
+		game.owned.erase(t)
+	return boxed
 
 
 # Waits for every watchtower to be finished (up to `limit` seconds of game time).
