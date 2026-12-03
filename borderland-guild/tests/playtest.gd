@@ -600,8 +600,10 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> vo
 		var reach = 999.0
 		for src in game.land_src:
 			reach = minf(reach, Vector2(src[0]).distance_to(Vector2(target)))
-		var cands = game.owned.keys().filter(func(t): return game._build_problem(t, "watchtower") == ""
-			and Vector2(t).distance_to(Vector2(target)) < reach - 2.0)
+		var cands = []
+		for t in game.owned:
+			if game._build_problem(t, "watchtower") == "" and Vector2(t).distance_to(Vector2(target)) < reach - 2.0:
+				cands.append(t)
 		cands.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(target)) < Vector2(b).distance_to(Vector2(target)))
 		var at = Vector2i(-1, -1)
 		for c in cands.slice(0, 40):
