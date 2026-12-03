@@ -12,7 +12,7 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
 2. Tap **Road**, tap the HQ's flag, then tap the new building's flag. Carriers bring planks and it gets built.
 3. Add a **Sawmill** next and link it with a road: logs go in, planks come out. A **Forester** replants trees.
 4. The build menu lists buildings in the order you need them, with what goes in, what comes out and the cost.
-5. Every new worker needs a tool. The HQ starts with 8; after that, the toolmaker makes them.
+5. Every new worker needs a tool. The HQ starts with 10; after that, the toolmaker makes them.
    Mines go on the rocky wastes in a far corner of the map, next to boulders veined with coal or iron ore.
 6. You start with the land within 8 tiles of the HQ; beyond it the map is dark. Build a **Watchtower**
    inside your land and the land within 6 tiles of it becomes yours. You can only build, and your

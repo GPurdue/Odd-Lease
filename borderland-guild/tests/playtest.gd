@@ -421,12 +421,11 @@ func _run() -> void:
 		["farm", hq_tile + farm_off, 5, func(q): return farm_room(q) >= 8],
 		["mill", hq_tile + Vector2i(-4, -2), 5, func(q): return clear_of_farm(q)],
 		["bakery", hq_tile + Vector2i(4, 3), 5, func(q): return clear_of_farm(q)],
-		# The metal chain: smelter and toolmaker by the HQ, then a mine on each seam. With 8
-		# tools to start with, the last three buildings wait for the toolmaker's.
+		# The metal chain: smelter and toolmaker by the HQ (the mines come once watchtowers
+		# reach the wastes). With 10 tools to start with, the last buildings wait for the toolmaker's.
 		["smelter", hq_tile + Vector2i(-3, 4), 5, func(q): return clear_of_farm(q)],
 		["toolmaker", hq_tile + Vector2i(3, -4), 5, func(q): return clear_of_farm(q)],
 		["smokehouse", hq_tile + Vector2i(-4, 3), 7, func(q): return clear_of_farm(q)],
-		["hunter", hq_tile, 8, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1],
 	]
 	for c in chain:
 		await place_joined(c[0], c[1], c[2], c[3])
@@ -477,6 +476,16 @@ func _run() -> void:
 			shore = t
 			shore_d = game._dist(t, hq_tile)
 	await place_joined("fisher", shore, 4, fish_ok)
+	# The hunter, in the wildest forest on your land.
+	var wild = hq_tile
+	var wild_n = 0
+	for t in game.owned:
+		if game._build_problem(t, "hunter") == "" and clear_of_farm(t):
+			var n = wild_trees_near(t)
+			if n > wild_n:
+				wild = t
+				wild_n = n
+	await place_joined("hunter", wild, 3, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1)
 	game.cam.zoom = Vector2(0.9, 0.9)
 	game.cam.position = game._node_pos((far + hq_tile) / 2)
 	game._clamp_cam()

@@ -126,7 +126,7 @@ const MINE_STOCK = 8       # a mine rests while the HQ holds this many of what i
 # A building's worker needs a tool before starting. The HQ has a few to begin with; the
 # workers who make tools (miners, smelter and toolmaker) bring their own, so making more
 # tools can never be held up for want of one.
-const START_TOOLS = 8
+const START_TOOLS = 10
 const OWN_TOOLS = ["coalmine", "ironmine", "smelter", "toolmaker", "watchtower"]
 # Your land: tiles within this many of the HQ or a finished watchtower. Only there can you
 # build and work; past it the map is dark, fading out over FOG_FADE tiles in a dither.
