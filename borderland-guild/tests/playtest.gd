@@ -411,9 +411,9 @@ func _run() -> void:
 		["toolmaker", hq_tile + Vector2i(3, -4), 5, func(q): return clear_of_farm(q)],
 		["coalmine", nearest_seam("coal", hq_tile), 3, func(q): return seams_near("coal", q)],
 		["ironmine", nearest_seam("iron", hq_tile), 3, func(q): return seams_near("iron", q)],
+		["smokehouse", hq_tile + Vector2i(-4, 3), 7, func(q): return clear_of_farm(q)],
 		["fisher", nearest_water(hq_tile), 4, func(q): return game._water_near(q, game.FISH_RADIUS - 1) and clear_of_farm(q)],
 		["hunter", hq_tile + Vector2i(0, 6), 8, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 2],
-		["smokehouse", hq_tile + Vector2i(-4, 3), 7, func(q): return clear_of_farm(q)],
 	]
 	for c in chain:
 		# Look at the area first (the wastes are further out, so zoom out for the mines).
