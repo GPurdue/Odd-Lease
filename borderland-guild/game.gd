@@ -2014,6 +2014,7 @@ func _assign(b: Dictionary, t: String) -> void:
 func _dispatch_from_hq() -> void:
 	var hq = buildings[hq_id]
 	var f = flags[hq.flag]
+	var held = {}   # goods kept back for earlier buildings whose road is busy
 	for id in buildings:
 		var b = buildings[id]
 		if b.hq:
@@ -2021,14 +2022,16 @@ func _dispatch_from_hq() -> void:
 		if b.req.values().all(func(n): return n <= 0) or not _reachable(hq.flag, b.flag):
 			continue
 		# The HQ keeps goods in until there is room on the road they leave by, so one busy
-		# road never holds up the others.
+		# road never holds up the others; scarce goods still go out in the order asked.
 		var r = _first_road(hq.flag, b.flag)
 		for t in b.req.keys():
-			while b.req[t] > 0 and hq.stock.get(t, 0) > 0 \
+			while b.req[t] > 0 and hq.stock.get(t, 0) > held.get(t, 0) \
 					and f.goods.filter(func(g): return g.road == r).size() < HQ_QUEUE:
 				hq.stock[t] -= 1
 				_assign(b, t)
 				_spawn_good(t, b.id, hq.flag)
+			if b.req[t] > 0:
+				held[t] = held.get(t, 0) + b.req[t]
 
 
 # Where a good should go: first to a building that asked for it and has none at all, the

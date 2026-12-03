@@ -436,17 +436,25 @@ func _run() -> void:
 	var far = nearest_seam("coal", hq_tile)
 	check(not game.owned.has(far) and game._build_problem(far + Vector2i(0, -1), "coalmine").begins_with("Outside"), "the wastes start outside your land")
 	for kind in ["coal", "iron"]:
-		var seam = nearest_seam(kind, hq_tile)
 		var mine_type = kind + "mine"
 		var need = func(q): return seams_near(kind, q)
-		await expand_to(seam, mine_type, need)
-		await place_joined(mine_type, seam, 3, need)
+		# The nearest seam first; if forest or water bars the way, the next one.
+		var seams = game.ores.keys().filter(func(o): return game.ores[o].type == kind)
+		seams.sort_custom(func(a, b): return game._dist(a, hq_tile) < game._dist(b, hq_tile))
+		var reached = Vector2i(-1, -1)
+		for seam in seams.slice(0, 3):
+			if await expand_to(seam, mine_type, need):
+				reached = seam
+				break
+		check(reached.x >= 0, "watchtowers reached a %s seam" % kind)
+		if reached.x >= 0:
+			await place_joined(mine_type, reached, 3, need)
 	# The fisher, by the nearest pond, with a watchtower first if none is on your land.
 	var pond = nearest_water(hq_tile, true)   # water on your land, if there is any
 	if pond == hq_tile:
 		pond = nearest_water(hq_tile)
 	var fish_ok = func(q): return game.water.keys().any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
-	await expand_to(pond, "fisher", fish_ok, 4)
+	check(await expand_to(pond, "fisher", fish_ok, 4), "watchtowers reached the pond")
 	await place_joined("fisher", pond, 4, fish_ok)
 	game.cam.zoom = Vector2(0.9, 0.9)
 	game.cam.position = game._node_pos((far + hq_tile) / 2)
@@ -591,7 +599,7 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 
 # Builds watchtowers, each as far towards `target` as the land allows, until a `type` site
 # that passes need() is inside the land.
-func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> void:
+func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bool:
 	for step in 6:
 		var ok = false
 		for t in game.owned:
@@ -599,7 +607,7 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> vo
 				ok = true
 				break
 		if ok:
-			return
+			return true
 		# Only spots that take the land at least a tile nearer than any tower so far.
 		var reach = 999.0
 		for src in game.land_src:
@@ -619,9 +627,9 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> vo
 			if not spot.is_empty():
 				at = await place_joined("watchtower", c, 0, func(_q): return true)
 				break
-		check(at.x >= 0, "found a watchtower site towards %s" % target)
 		if at.x < 0:
-			return
+			print("note: no watchtower site towards %s" % target)
+			return false
 		var tower = {}
 		for id in game.buildings:
 			if game.buildings[id].pos == at:
@@ -636,8 +644,9 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> vo
 		check(tower.built, "watchtower at %s finished (%ds)" % [at, waited])
 		print("note: tower %d at %s built after %ds, land %d tiles" % [step + 1, at, waited, before])
 		if not tower.built:
-			return
-	check(false, "reached %s with six watchtowers" % target)
+			return false
+	print("note: six watchtowers did not reach %s" % target)
+	return false
 
 
 func finish() -> void:
