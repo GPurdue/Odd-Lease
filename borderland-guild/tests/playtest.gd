@@ -164,8 +164,8 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 				joins.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(f)) < Vector2(b).distance_to(Vector2(f)))
 				game.occ[p] = "building"
 				var found = null
-				for q in joins.slice(0, 40 if type == "watchtower" else 16):
-					if acceptable_route(f, q, 3 if type == "watchtower" else 1):
+				for q in joins.slice(0, 40 if type in ["watchtower", "fisher"] else 16):
+					if acceptable_route(f, q, 3 if type in ["watchtower", "fisher"] else 1):
 						found = q
 						break
 				game.occ.erase(p)
@@ -399,10 +399,15 @@ func _run() -> void:
 	#     each joined to the road network. Zoom out a little first to see more of the map.
 	await wheel(Vector2(270, 480), false, 4)
 	var hq_tile: Vector2i = hq.pos
+	# Fields block roads, so keep the farm off the way to the rocky wastes.
+	var farm_off = Vector2i(5, -3)
+	var to_seam = nearest_seam("coal", hq_tile) - hq_tile
+	if signi(to_seam.x) == signi(farm_off.x) and signi(to_seam.y) == signi(farm_off.y):
+		farm_off = -farm_off
 	var chain = [
 		["quarry", hq_tile + Vector2i(0, -5), 4, func(q): return game._nearest(game.rocks.keys(), q, game.QUARRY_RADIUS - 1) != null],
 		["well", hq_tile + Vector2i(4, 0), 4, func(_q): return true],
-		["farm", hq_tile + Vector2i(5, -3), 5, func(q): return farm_room(q) >= 8],
+		["farm", hq_tile + farm_off, 5, func(q): return farm_room(q) >= 8],
 		["mill", hq_tile + Vector2i(-4, -2), 5, func(q): return clear_of_farm(q)],
 		["bakery", hq_tile + Vector2i(4, 3), 5, func(q): return clear_of_farm(q)],
 		# The metal chain: smelter and toolmaker by the HQ, then a mine on each seam. With 8
