@@ -13,6 +13,7 @@ const PIX = 2.0                  # world pixels per art pixel
 const HQ_POS = Vector2i(20, 17)
 const CARRIER_SPEED = 3.0
 const FLAG_CAP = 6
+const HQ_QUEUE = 2     # goods the HQ puts out at its flag for each road
 const INPUT_KEEP = 4      # a workshop asks for this many of each input (in stock plus on the way)
 const STOCK_DETOUR = 6    # road tiles a good will go further to reach a building with one fewer in hand
 const DIRS = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
@@ -2017,10 +2018,14 @@ func _dispatch_from_hq() -> void:
 		var b = buildings[id]
 		if b.hq:
 			continue
+		if b.req.values().all(func(n): return n <= 0) or not _reachable(hq.flag, b.flag):
+			continue
+		# The HQ keeps goods in until there is room on the road they leave by, so one busy
+		# road never holds up the others.
+		var r = _first_road(hq.flag, b.flag)
 		for t in b.req.keys():
-			while b.req[t] > 0 and hq.stock.get(t, 0) > 0 and f.goods.size() < FLAG_CAP:
-				if not _reachable(hq.flag, b.flag):
-					break
+			while b.req[t] > 0 and hq.stock.get(t, 0) > 0 \
+					and f.goods.filter(func(g): return g.road == r).size() < HQ_QUEUE:
 				hq.stock[t] -= 1
 				_assign(b, t)
 				_spawn_good(t, b.id, hq.flag)
