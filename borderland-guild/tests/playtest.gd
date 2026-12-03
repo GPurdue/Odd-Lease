@@ -164,8 +164,8 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 				joins.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(f)) < Vector2(b).distance_to(Vector2(f)))
 				game.occ[p] = "building"
 				var found = null
-				for q in joins.slice(0, 40 if type in ["watchtower", "fisher", "woodcutter"] else 16):
-					if acceptable_route(f, q, 3 if type in ["watchtower", "fisher", "woodcutter"] else 1):
+				for q in joins.slice(0, 40 if type in ["watchtower", "fisher", "woodcutter", "hunter"] else 16):
+					if acceptable_route(f, q, 3 if type in ["watchtower", "fisher", "woodcutter", "hunter"] else 1):
 						found = q
 						break
 				game.occ.erase(p)
@@ -477,15 +477,22 @@ func _run() -> void:
 			shore_d = game._dist(t, hq_tile)
 	await place_joined("fisher", shore, 4, fish_ok)
 	# The hunter, in the wildest forest on your land.
-	var wild = hq_tile
-	var wild_n = 0
+	var hunt_ok = func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1 and clear_of_farm(q)
+	var wilds = []
 	for t in game.owned:
-		if game._build_problem(t, "hunter") == "" and clear_of_farm(t):
-			var n = wild_trees_near(t)
-			if n > wild_n:
-				wild = t
-				wild_n = n
-	await place_joined("hunter", wild, 3, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1)
+		if game._build_problem(t, "hunter") == "" and hunt_ok.call(t):
+			wilds.append([wild_trees_near(t), t])
+	wilds.sort_custom(func(a, b): return a[0] > b[0])
+	var hunt_at = hq_tile
+	for w in wilds.slice(0, 20):
+		game.cam.zoom = Vector2(1.2, 1.2)
+		game.cam.position = game._node_pos(w[1])
+		game._clamp_cam()
+		await process_frame
+		if not plan_site(w[1], 0, hunt_ok, "hunter").is_empty():
+			hunt_at = w[1]
+			break
+	await place_joined("hunter", hunt_at, 0, hunt_ok)
 	game.cam.zoom = Vector2(0.9, 0.9)
 	game.cam.position = game._node_pos((far + hq_tile) / 2)
 	game._clamp_cam()
