@@ -477,7 +477,7 @@ func _run() -> void:
 			shore_d = game._dist(t, hq_tile)
 	await place_joined("fisher", shore, 4, fish_ok)
 	# The hunter, in the wildest forest on your land.
-	var hunt_ok = func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1 and clear_of_farm(q)
+	var hunt_ok = func(q): return game.trees.filter(func(t): return game.owned.has(t) and game._dist(t, q) <= game.HUNT_RADIUS).size() >= game.HUNT_MIN_TREES + 3 and clear_of_farm(q)
 	var wilds = []
 	for t in game.owned:
 		if game._build_problem(t, "hunter") == "" and hunt_ok.call(t):
