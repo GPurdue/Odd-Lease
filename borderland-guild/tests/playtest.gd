@@ -440,7 +440,7 @@ func _run() -> void:
 	var pond = nearest_water(hq_tile, true)   # water on your land, if there is any
 	if pond == hq_tile:
 		pond = nearest_water(hq_tile)
-	var fish_ok = func(q): return game.water.any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
+	var fish_ok = func(q): return game.water.keys().any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
 	await expand_to(pond, "fisher", fish_ok, 4)
 	await place_joined("fisher", pond, 4, fish_ok)
 	game.cam.zoom = Vector2(0.9, 0.9)
