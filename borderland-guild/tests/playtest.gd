@@ -130,10 +130,10 @@ func free_site(near: Vector2i, need_trees: bool, reach_from = null) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func acceptable_route(from: Vector2i, to: Vector2i) -> bool:
+func acceptable_route(from: Vector2i, to: Vector2i, slack := 1) -> bool:
 	var route = game._find_path(from, to)
 	var direct = absi(to.x - from.x) + absi(to.y - from.y)
-	return not route.is_empty() and route.size() - 1 <= maxi(direct * 2, direct + 4)
+	return not route.is_empty() and route.size() - 1 <= maxi(direct * (1 + slack), direct + 4 * slack)
 
 
 # A forester site near the woodcutter, and the nearest road or flag its door can be joined to,
@@ -165,7 +165,7 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 				game.occ[p] = "building"
 				var found = null
 				for q in joins.slice(0, 16):
-					if acceptable_route(f, q):
+					if acceptable_route(f, q, 3 if type == "watchtower" else 1):
 						found = q
 						break
 				game.occ.erase(p)
@@ -193,11 +193,11 @@ func seams_near(kind: String, q: Vector2i) -> bool:
 	return game._nearest(list, q, game.MINE_RADIUS) != null
 
 
-func nearest_water(from: Vector2i) -> Vector2i:
+func nearest_water(from: Vector2i, own := false) -> Vector2i:
 	var best = from
 	var best_d = 999
 	for w in game.water:
-		if game._dist(w, from) < best_d:
+		if game._dist(w, from) < best_d and (game.owned.has(w) or not own):
 			best = w
 			best_d = game._dist(w, from)
 	return best
@@ -437,9 +437,11 @@ func _run() -> void:
 		await expand_to(seam, mine_type, need)
 		await place_joined(mine_type, seam, 3, need)
 	# The fisher, by the nearest pond, with a watchtower first if none is on your land.
-	var pond = nearest_water(hq_tile)
+	var pond = nearest_water(hq_tile, true)   # water on your land, if there is any
+	if pond == hq_tile:
+		pond = nearest_water(hq_tile)
 	var fish_ok = func(q): return game.water.any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
-	await expand_to(pond, "fisher", fish_ok)
+	await expand_to(pond, "fisher", fish_ok, 4)
 	await place_joined("fisher", pond, 4, fish_ok)
 	game.cam.zoom = Vector2(0.9, 0.9)
 	game.cam.position = game._node_pos((far + hq_tile) / 2)
@@ -585,19 +587,24 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 
 # Builds watchtowers, each as far towards `target` as the land allows, until a `type` site
 # that passes need() is inside the land.
-func expand_to(target: Vector2i, type: String, need: Callable) -> void:
+func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> void:
 	for step in 6:
 		var ok = false
 		for t in game.owned:
-			if game._dist(t, target) <= 3 and game._build_problem(t, type) == "" and need.call(t):
+			if game._dist(t, target) <= max_d and game._build_problem(t, type) == "" and need.call(t):
 				ok = true
 				break
 		if ok:
 			return
-		var cands = game.owned.keys().filter(func(t): return game._build_problem(t, "watchtower") == "")
+		# Only spots that take the land at least two tiles nearer than any tower so far.
+		var reach = 999.0
+		for src in game.land_src:
+			reach = minf(reach, Vector2(src[0]).distance_to(Vector2(target)))
+		var cands = game.owned.keys().filter(func(t): return game._build_problem(t, "watchtower") == ""
+			and Vector2(t).distance_to(Vector2(target)) < reach - 2.0)
 		cands.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(target)) < Vector2(b).distance_to(Vector2(target)))
 		var at = Vector2i(-1, -1)
-		for c in cands.slice(0, 12):
+		for c in cands.slice(0, 40):
 			game.cam.zoom = Vector2(1.2, 1.2)
 			game.cam.position = game._node_pos(c)
 			game._clamp_cam()
