@@ -455,7 +455,13 @@ func _run() -> void:
 		pond = nearest_water(hq_tile)
 	var fish_ok = func(q): return game.water.keys().any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
 	check(await expand_to(pond, "fisher", fish_ok, 4), "watchtowers reached the pond")
-	await place_joined("fisher", pond, 4, fish_ok)
+	var shore = pond
+	var shore_d = 999
+	for t in game.owned:
+		if game._build_problem(t, "fisher") == "" and fish_ok.call(t) and game._dist(t, hq_tile) < shore_d:
+			shore = t
+			shore_d = game._dist(t, hq_tile)
+	await place_joined("fisher", shore, 4, fish_ok)
 	game.cam.zoom = Vector2(0.9, 0.9)
 	game.cam.position = game._node_pos((far + hq_tile) / 2)
 	game._clamp_cam()
@@ -608,15 +614,17 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bo
 				break
 		if ok:
 			return true
-		# Only spots that take the land at least a tile nearer than any tower so far.
-		var reach = 999.0
+		# Only spots that take the land at least a tile nearer than any tower so far, by the
+		# way a road could go round forests and ponds.
+		var walk = walk_field(target)
+		var reach = 9999
 		for src in game.land_src:
-			reach = minf(reach, Vector2(src[0]).distance_to(Vector2(target)))
+			reach = mini(reach, walk.get(src[0], 9999))
 		var cands = []
 		for t in game.owned:
-			if game._build_problem(t, "watchtower") == "" and Vector2(t).distance_to(Vector2(target)) < reach - 0.5:
+			if game._build_problem(t, "watchtower") == "" and walk.get(t, 9999) < reach - 1:
 				cands.append(t)
-		cands.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(target)) < Vector2(b).distance_to(Vector2(target)))
+		cands.sort_custom(func(a, b): return walk[a] < walk[b])
 		var at = Vector2i(-1, -1)
 		for c in cands.slice(0, 60):
 			game.cam.zoom = Vector2(1.2, 1.2)
@@ -647,6 +655,23 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bo
 			return false
 	print("note: six watchtowers did not reach %s" % target)
 	return false
+
+
+# Steps from every tile to `target`, going round trees, rocks and water.
+func walk_field(target: Vector2i) -> Dictionary:
+	var d = {target: 0}
+	var queue = [target]
+	var qi = 0
+	while qi < queue.size():
+		var cur: Vector2i = queue[qi]
+		qi += 1
+		for dir in game.DIRS:
+			var n = cur + dir
+			if game._in_bounds(n) and not d.has(n) and not game.water.has(n) \
+					and not game.occ.get(n, "") in ["tree", "rock", "ore", "water"]:
+				d[n] = d[cur] + 1
+				queue.append(n)
+	return d
 
 
 func finish() -> void:
