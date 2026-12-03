@@ -1854,9 +1854,9 @@ func _dispatch_from_hq() -> void:
 				_spawn_good(t, b.id, hq.flag)
 
 
-# Where a good should go: to a building that asked for it, the shortest walk by road, but
-# going up to STOCK_DETOUR tiles further for each one fewer it already has (so a far-off
-# building isn't starved by a nearer, well-stocked one); otherwise the HQ.
+# Where a good should go: first to a building that asked for it and has none at all, the
+# nearest by road (so a far-off building is never starved); failing that, the shortest walk
+# by road, going up to STOCK_DETOUR tiles further for each one fewer it has; otherwise the HQ.
 func _pick_consumer(type: String, from_flag: Vector2i) -> Variant:
 	var dist = _road_dists(from_flag)
 	var best = null
@@ -1866,7 +1866,7 @@ func _pick_consumer(type: String, from_flag: Vector2i) -> Variant:
 		if b.hq or b.req.get(type, 0) <= 0 or not dist.has(b.flag):
 			continue
 		var have = b.stock.get(type, 0) + b.incoming.get(type, 0)
-		var d = dist[b.flag] + have * STOCK_DETOUR
+		var d = dist[b.flag] + (have * STOCK_DETOUR + 100000 if have > 0 else 0)
 		if d < best_d:
 			best = b
 			best_d = d

@@ -26,9 +26,9 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
 - Stone: quarry, fed with bread or rations
 - Metal: coal mine and iron mine on the rocky wastes (fed with bread or rations) → smelter (iron) → toolmaker (tools, with a plank)
 
-Goods go straight to the building that needs them, the shortest walk by road; a building with
-fewer in hand can win from a little further away. Workshops hold up to 4 of each input. Goods
-nobody needs go to the HQ.
+Goods go straight to the building that needs them: one that has none comes first, otherwise
+the shortest walk by road, though a building with fewer in hand can win from a little further
+away. Workshops hold up to 4 of each input. Goods nobody needs go to the HQ.
 
 ## Future updates
 - Storehouses: spare goods go to the nearest storehouse instead of all the way back to the HQ.
