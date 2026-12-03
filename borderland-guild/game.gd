@@ -42,7 +42,7 @@ const GOODS = ["log", "plank", "stone", "wheat", "flour", "water", "bread", "fis
 # In the order they are needed: wood first, then the food chain, then the quarry (its workers
 # eat bread), then the metal chain that makes the tools every new worker needs.
 const BUILDING_TYPES = ["woodcutter", "sawmill", "forester", "farm", "well", "mill", "bakery", "fisher", "hunter",
-		"smokehouse", "quarry", "coalmine", "ironmine", "smelter", "toolmaker"]
+		"smokehouse", "quarry", "watchtower", "coalmine", "ironmine", "smelter", "toolmaker"]
 # What each building takes in and gives out, shown as icons on its build button.
 const CHAINS = {
 	"woodcutter": [["tree_round"], ["log"]], "sawmill": [["log"], ["plank"]],
@@ -55,6 +55,7 @@ const CHAINS = {
 	"ironmine": [["ore_iron", "bread", "rations"], ["ironore"]],
 	"smelter": [["coal", "ironore"], ["iron"]],
 	"toolmaker": [["iron", "plank"], ["tools"]],
+	"watchtower": [[], ["post"]],
 }
 const COSTS = {
 	"woodcutter": {"plank": 2},
@@ -72,12 +73,14 @@ const COSTS = {
 	"ironmine": {"plank": 3},
 	"smelter": {"plank": 2, "stone": 3},
 	"toolmaker": {"plank": 2, "stone": 2},
+	"watchtower": {"plank": 3, "stone": 2},
 }
 const TITLES = {
 	"woodcutter": "Woodcutter", "forester": "Forester", "sawmill": "Sawmill", "quarry": "Quarry",
 	"well": "Well", "farm": "Farm", "mill": "Mill", "bakery": "Bakery",
 	"fisher": "Fisher", "hunter": "Hunter", "smokehouse": "Smokehouse",
 	"coalmine": "Coal mine", "ironmine": "Iron mine", "smelter": "Smelter", "toolmaker": "Toolmaker",
+	"watchtower": "Watchtower",
 }
 # Buildings that work the land around them: how far they reach (in tiles) and what they do there.
 const AREAS = {
@@ -98,6 +101,7 @@ const BLURBS = {
 	"mill": "wheat into flour", "bakery": "flour and water into bread",
 	"coalmine": "on rock by coal, eats bread", "ironmine": "on rock by iron, eats bread",
 	"smelter": "coal and iron ore into iron", "toolmaker": "iron and a plank into tools",
+	"watchtower": "claims the land around it",
 }
 # Workshops: goods used for each one made, and seconds to make it.
 const RECIPES = {
@@ -122,7 +126,13 @@ const MINE_STOCK = 8       # a mine rests while the HQ holds this many of what i
 # workers who make tools (miners, smelter and toolmaker) bring their own, so making more
 # tools can never be held up for want of one.
 const START_TOOLS = 8
-const OWN_TOOLS = ["coalmine", "ironmine", "smelter", "toolmaker"]
+const OWN_TOOLS = ["coalmine", "ironmine", "smelter", "toolmaker", "watchtower"]
+# Your land: tiles within this many of the HQ or a finished watchtower. Only there can you
+# build and work; past it the map is dark, fading out over FOG_FADE tiles in a dither.
+const LAND_HQ = 8.0
+const LAND_TOWER = 6.0
+const FOG_FADE = 1.8
+const POST_SPACING = 3.5   # tiles between the fence posts along the border
 const WELL_TIME = 8.0
 const QUARRY_RADIUS = 6
 const CUT_TIME = 7.0
@@ -162,6 +172,10 @@ var water = {}      # Vector2i -> true (pond tiles)
 var wastes = {}     # Vector2i -> true (dry rocky ground: only mines, flags and roads go here)
 var ores = {}       # Vector2i -> {type: "coal" | "iron", left: loads still in the seam}
 var fields = {}     # Vector2i -> {age, farm}
+var owned = {}      # Vector2i -> true: your land
+var land_src = []   # [centre tile, radius] for the HQ and each finished watchtower
+var posts = []      # world positions of the fence posts along the border
+var fog_mat: ShaderMaterial
 var produced = {}   # good -> how many have been made
 var saplings = {}   # Vector2i -> age in seconds
 var flags = {}      # Vector2i -> {pos, goods:[], roads:[road ids]}
@@ -235,6 +249,8 @@ const GOALS = [
 	["make", "bread", 5, "Bake 5 bread", {"stone": 6}, "A mill grinds the wheat; a well\nand a bakery make the bread"],
 	["build", "quarry", 1, "Build a quarry", {"bread": 4}, "Near grey boulders. Its workers\neat bread or rations"],
 	["make", "stone", 10, "Cut 10 stone", {"plank": 6, "tools": 2}, "Keep bread coming to the quarry"],
+	["build", "watchtower", 1, "Build a watchtower", {"plank": 4}, "Build it near your border: your\nland grows around it"],
+	["wastes", "ore_coal", 1, "Reach the rocky wastes", {"stone": 4, "bread": 4}, "Keep building watchtowers out\ntowards the dry, rocky corner"],
 	["make", "coal", 10, "Mine 10 coal", {"bread": 6}, "A coal mine beside dark-veined\nboulders in the rocky wastes"],
 	["make", "iron", 5, "Smelt 5 iron", {"plank": 8}, "An iron mine by rust-veined\nboulders, then a smelter"],
 	["make", "tools", 5, "Make 5 tools", {"stone": 8}, "A toolmaker turns iron and\nplanks into tools"],
@@ -332,6 +348,8 @@ func _ready() -> void:
 		hq_id = hq.id
 	else:
 		_after_network_change()   # paints the saved roads and footpaths
+	_make_fog()
+	_update_territory()
 	get_tree().root.size_changed.connect(_layout)
 	_layout()
 	cam.zoom = Vector2(ZOOM_START, ZOOM_START)
@@ -899,7 +917,7 @@ func _find_path(a: Vector2i, b: Vector2i) -> Array:
 			break
 		for d in DIRS:
 			var n: Vector2i = cur + d
-			if not _in_bounds(n) or prev.has(n):
+			if not _in_bounds(n) or prev.has(n) or not owned.has(n):
 				continue
 			if n != b and occ.has(n):
 				continue
@@ -1081,6 +1099,8 @@ func _remove_building(b: Dictionary, refund: bool) -> void:
 			occ.erase(f)
 	occ.erase(b.pos)
 	buildings.erase(b.id)
+	if b.type == "watchtower" and b.built:
+		_update_territory()
 	if refund:   # delivered building materials and stock are carried back to the HQ
 		for src in [b.have, b.stock]:
 			for t in src:
@@ -1238,7 +1258,7 @@ func _nearest(list, pos: Vector2i, radius: int) -> Variant:
 	var best_d = 999
 	for t in list:
 		var d = _dist(t, pos)
-		if d <= radius and d < best_d:
+		if d <= radius and d < best_d and owned.has(t):
 			best = t
 			best_d = d
 	return best
@@ -1481,6 +1501,8 @@ func _tap(p: Vector2i) -> void:
 				_sfx("flag", _node_pos(p))
 			elif occ.has(p):
 				_toast("That spot is taken")
+			elif not owned.has(p):
+				_toast("Outside your land: build a watchtower")
 			else:
 				_add_flag(p)
 				_sfx("flag", _node_pos(p))
@@ -1526,9 +1548,11 @@ func _build_problem(p: Vector2i, type := "") -> String:
 		return "No room for the door flag"
 	if occ.has(p):
 		return "That spot is taken"
+	if not owned.has(p) or not owned.has(f):
+		return "Outside your land: build a watchtower"
 	if MINES.has(type) and not wastes.has(p):
 		return "Mines go on the rocky wastes"
-	if not MINES.has(type) and wastes.has(p):
+	if not MINES.has(type) and type != "watchtower" and wastes.has(p):
 		return "Only mines go on the rocky wastes"
 	if occ.has(f) and not flags.has(f) and occ[f] != "road":
 		return "Door spot is blocked"
@@ -1689,6 +1713,9 @@ func _update_buildings(dt: float) -> void:
 					b.built = true
 					b.timer = 0.0
 					_sfx("built", _node_pos(b.pos))
+					if b.type == "watchtower":
+						_update_territory()
+						_toast("The watchtower claims the land around it")
 			continue
 		if WORK_SOUNDS.has(b.type) and b.status == WORK_SOUNDS[b.type][0]:
 			_work_sound(b, WORK_SOUNDS[b.type][1], WORK_SOUNDS[b.type][2], dt)
@@ -1718,12 +1745,19 @@ func _update_buildings(dt: float) -> void:
 				_tick_well(b, dt)
 			"farm":
 				_tick_farm(b, dt)
+			"watchtower":
+				b.status = "guarding"
 			"fisher":
-				_tick_gatherer(b, dt, "fish", FISH_TIME, _water_near(b.pos, FISH_RADIUS), "no water")
+				var wet = false
+				for w in water:
+					if owned.has(w) and _dist(w, b.pos) <= FISH_RADIUS:
+						wet = true
+						break
+				_tick_gatherer(b, dt, "fish", FISH_TIME, wet, "no water")
 			"hunter":
 				var near = 0
 				for t in trees:
-					if _dist(t, b.pos) <= HUNT_RADIUS:
+					if owned.has(t) and _dist(t, b.pos) <= HUNT_RADIUS:
 						near += 1
 				_tick_gatherer(b, dt, "meat", HUNT_TIME, near >= HUNT_MIN_TREES, "no forest")
 			_:
@@ -1771,8 +1805,8 @@ func _tick_forester(b: Dictionary, dt: float) -> void:
 	for dx in range(-FOREST_RADIUS, FOREST_RADIUS + 1):
 		for dy in range(-FOREST_RADIUS, FOREST_RADIUS + 1):
 			var q = b.pos + Vector2i(dx, dy)
-			if _in_bounds(q) and not occ.has(q) and not wastes.has(q) and not _next_to_structure(q) \
-					and not _water_near(q, 1):   # the painted bank spills into the next tile
+			if _in_bounds(q) and owned.has(q) and not occ.has(q) and not wastes.has(q) \
+					and not _next_to_structure(q) and not _water_near(q, 1):   # the painted bank spills into the next tile
 				spots.append(q)
 	if spots.is_empty():
 		b.status = "no room"
@@ -1959,8 +1993,8 @@ func _tick_farm(b: Dictionary, dt: float) -> void:
 	for dx in range(-FARM_RADIUS, FARM_RADIUS + 1):
 		for dy in range(-FARM_RADIUS, FARM_RADIUS + 1):
 			var q = b.pos + Vector2i(dx, dy)
-			if _in_bounds(q) and not occ.has(q) and not wastes.has(q) and not _next_to_structure(q) \
-					and not _water_near(q, 1):   # the painted bank spills into the next tile
+			if _in_bounds(q) and owned.has(q) and not occ.has(q) and not wastes.has(q) \
+					and not _next_to_structure(q) and not _water_near(q, 1):   # the painted bank spills into the next tile
 				spots.append(q)
 	if spots.is_empty():
 		b.status = "no room" if own.is_empty() else "growing"
@@ -2233,6 +2267,8 @@ func _draw() -> void:
 		items.append([_node_pos(fp).y + 2.0, 3, fp])
 	for r in roads:
 		items.append([_path_point(r.path, r.t).y + 3.0, 4, r])
+	for pp in posts:
+		items.append([pp.y, 7, pp])
 	# The sort isn't stable, so break ties by kind and then left to right: things with equal
 	# keys would otherwise swap places from one frame to the next and flicker.
 	items.sort_custom(func(a, b):
@@ -2269,6 +2305,8 @@ func _draw() -> void:
 				var h = art._hash(it[2].x * 13 + 1, it[2].y * 17 + 3)
 				_spr("shadow_s", p + Vector2(0, 10))
 				_spr("ore_%s%s%d" % [ores[it[2]].type, "" if ores[it[2]].left > ORE_PER_SEAM / 3 else "_low", h % 2], p + Vector2(0, 10), h / 2 % 2 == 0)
+			7:   # a fence post on the border
+				_spr("post", it[2])
 
 	_draw_leaves()
 	_draw_dust()
@@ -2635,6 +2673,92 @@ func _save_settings() -> void:
 	cfg.save(SETTINGS_PATH)
 
 
+# ---------------------------------------------------------------- land
+
+# Works out your land from the HQ and the finished watchtowers, the fence posts along its
+# edge, and tells the darkness where the light is.
+func _update_territory() -> void:
+	land_src = [[buildings[hq_id].pos, LAND_HQ]]
+	for id in buildings:
+		var b = buildings[id]
+		if b.type == "watchtower" and b.built:
+			land_src.append([b.pos, LAND_TOWER])
+	owned = {}
+	for src in land_src:
+		var c: Vector2i = src[0]
+		var r: float = src[1]
+		var ri = int(r)
+		for dy in range(-ri, ri + 1):
+			for dx in range(-ri, ri + 1):
+				var t = c + Vector2i(dx, dy)
+				if _in_bounds(t) and Vector2(dx, dy).length() <= r:
+					owned[t] = true
+	# Posts every few tiles round each circle, leaving out stretches inside another circle,
+	# off the map or in water.
+	posts = []
+	for src in land_src:
+		var c = Vector2(src[0])
+		var r: float = src[1] + 0.5
+		var n = maxi(6, int(round(TAU * r / POST_SPACING)))
+		for k in n:
+			var a = TAU * k / n
+			var t = c + Vector2(cos(a), sin(a)) * r
+			var inside = false
+			for o in land_src:
+				if o != src and t.distance_to(Vector2(o[0])) < o[1] + 0.4:
+					inside = true
+			var ti = Vector2i(t.round())
+			if inside or not _in_bounds(ti) or water.has(ti):
+				continue
+			posts.append(ORIGIN + t * CELL + Vector2(0, 6))
+	if fog_mat != null:
+		var arr = []
+		for src in land_src:
+			arr.append(Vector4(src[0].x, src[0].y, src[1], 0.0))
+		fog_mat.set_shader_parameter("count", arr.size())
+		fog_mat.set_shader_parameter("land", arr)
+
+
+# A dark cover over the whole map, lit where you own the land and dithered at its edge, in
+# whole art pixels so it matches the sprites.
+func _make_fog() -> void:
+	var map_rect = Rect2(ORIGIN - Vector2(CELL, CELL) / 2.0, Vector2(GW, GH) * CELL)
+	var fog = ColorRect.new()
+	fog.position = map_rect.position
+	fog.size = map_rect.size
+	fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fog_mat = ShaderMaterial.new()
+	fog_mat.shader = Shader.new()
+	fog_mat.shader.code = """
+shader_type canvas_item;
+uniform vec4 land[64];
+uniform int count = 0;
+uniform vec2 art_px = vec2(%d.0, %d.0);
+uniform float fade = %f;
+void fragment() {
+	vec2 px = floor(UV * art_px);
+	vec2 t = (px + 0.5) / 16.0 - 0.5;   // in tiles, tile centres on whole numbers
+	float s = 1e9;
+	for (int i = 0; i < count; i++) {
+		s = min(s, length(t - land[i].xy) - land[i].z);
+	}
+	float m[16] = {0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0};
+	int bx = int(mod(px.x, 4.0));
+	int by = int(mod(px.y, 4.0));
+	float b = m[by * 4 + bx] / 16.0;
+	float f = clamp((s - 0.5) / fade, 0.0, 1.0);
+	vec3 dark = vec3(15.0, 22.0, 18.0) / 255.0;
+	if (f > b || s > 0.5 + fade) {
+		COLOR = vec4(dark, 1.0);
+	} else {
+		COLOR = vec4(0.0, 0.0, 0.0, 0.35 * f);
+	}
+}
+""" % [GW * Art.TILE, GH * Art.TILE, FOG_FADE]
+	fog.material = fog_mat
+	add_child(fog)
+
+
 # ---------------------------------------------------------------- goals
 
 # A small board under the top bar: the goal's picture, what to do, how far along, and the
@@ -2713,6 +2837,11 @@ func _goal_progress(g: Array) -> int:
 			return n
 		"make":
 			return produced.get(g[1], 0)
+		"wastes":
+			for t in wastes:
+				if owned.has(t):
+					return 1
+			return 0
 		_:
 			var n = 0
 			for id in buildings:

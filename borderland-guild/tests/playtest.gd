@@ -152,7 +152,7 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 			for dx in range(-r, r + 1):
 				var p = wc + Vector2i(dx, dy)
 				var f = p + Vector2i(0, 1)
-				if p in tried or game._dist(p, wc) > max_d or not game._in_bounds(f) or not on_screen(f):
+				if p in tried or game._dist(p, wc) > max_d or not game._in_bounds(f) or not on_screen(f) or not on_screen(p):
 					continue
 				tried.append(p)
 				if game.occ.has(f) or game._build_problem(p, type) != "" or not need.call(p):
@@ -215,7 +215,7 @@ func trees_near(p: Vector2i, r: int) -> int:
 func wild_trees_near(p: Vector2i) -> int:
 	var n = 0
 	for t in game.trees:
-		if game._dist(t, p) > game.HUNT_RADIUS:
+		if game._dist(t, p) > game.HUNT_RADIUS or not game.owned.has(t):
 			continue
 		var safe = true
 		for id in game.buildings:
@@ -409,36 +409,11 @@ func _run() -> void:
 		# tools to start with, the last three buildings wait for the toolmaker's.
 		["smelter", hq_tile + Vector2i(-3, 4), 5, func(q): return clear_of_farm(q)],
 		["toolmaker", hq_tile + Vector2i(3, -4), 5, func(q): return clear_of_farm(q)],
-		["coalmine", nearest_seam("coal", hq_tile), 3, func(q): return seams_near("coal", q)],
-		["ironmine", nearest_seam("iron", hq_tile), 3, func(q): return seams_near("iron", q)],
 		["smokehouse", hq_tile + Vector2i(-4, 3), 7, func(q): return clear_of_farm(q)],
-		["fisher", nearest_water(hq_tile), 4, func(q): return game._water_near(q, game.FISH_RADIUS - 1) and clear_of_farm(q)],
 		["hunter", hq_tile + Vector2i(0, 6), 8, func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 2],
 	]
 	for c in chain:
-		# Look at the area first (the wastes are further out, so zoom out for the mines).
-		game.cam.zoom = Vector2(0.9, 0.9) if c[0] in game.MINES else Vector2(1.2, 1.2)
-		game.cam.position = game._node_pos((c[1] + hq_tile) / 2 if c[0] in game.MINES else c[1])
-		game._clamp_cam()
-		await process_frame
-		var spot = plan_site(c[1], c[2], c[3], c[0])
-		check(not spot.is_empty(), "found a %s site joined to the roads" % c[0])
-		if spot.is_empty():
-			continue
-		await tap_button(c[0])
-		await tap_node(spot[0])
-		game.cam.position = (game._node_pos(spot[0]) + game._node_pos(spot[1])) / 2.0
-		game._clamp_cam()
-		await process_frame
-		var placed = false
-		for id in game.buildings:
-			if game.buildings[id].pos == spot[0] and game.buildings[id].type == c[0]:
-				placed = true
-		var before = game.roads.size()
-		await tap_button("road")
-		await tap_node(spot[0] + Vector2i(0, 1))
-		await tap_node(spot[1])
-		check(placed and game.roads.size() > before, "%s placed at %s and joined at %s" % [c[0], spot[0], spot[1]])
+		await place_joined(c[0], c[1], c[2], c[3])
 	game.cam.zoom = Vector2(1.815, 1.815)
 	var flags_before_split = game.flags.size()
 	await flag_long_roads()
@@ -450,6 +425,26 @@ func _run() -> void:
 	# Speed x6.
 	await tap_button("speed")
 	await tap_button("speed")
+
+	# 4c. Outside the land nothing can be built; watchtowers push it out to the rocky wastes,
+	#     then a mine goes on each seam.
+	var far = nearest_seam("coal", hq_tile)
+	check(not game.owned.has(far) and game._build_problem(far + Vector2i(0, -1), "coalmine").begins_with("Outside"), "the wastes start outside your land")
+	for kind in ["coal", "iron"]:
+		var seam = nearest_seam(kind, hq_tile)
+		var mine_type = kind + "mine"
+		var need = func(q): return seams_near(kind, q)
+		await expand_to(seam, mine_type, need)
+		await place_joined(mine_type, seam, 3, need)
+	# The fisher, by the nearest pond, with a watchtower first if none is on your land.
+	var pond = nearest_water(hq_tile)
+	var fish_ok = func(q): return game.water.any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
+	await expand_to(pond, "fisher", fish_ok)
+	await place_joined("fisher", pond, 4, fish_ok)
+	game.cam.zoom = Vector2(0.9, 0.9)
+	game.cam.position = game._node_pos((far + hq_tile) / 2)
+	game._clamp_cam()
+	await shot("02c_land")
 
 	await wait_game(45.0)
 	print("t=45s  ", status())
@@ -558,6 +553,78 @@ func _run() -> void:
 	print("t=385s ", status())
 	await shot("06_after_removal")
 	finish()
+
+
+# Looks at the area around `center`, finds a site there joined to the roads, taps the
+# building in and builds the road. Returns the site, or (-1, -1).
+func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) -> Vector2i:
+	game.cam.zoom = Vector2(1.2, 1.2)
+	game.cam.position = game._node_pos(center)
+	game._clamp_cam()
+	await process_frame
+	var spot = plan_site(center, max_d, need, type)
+	check(not spot.is_empty(), "found a %s site joined to the roads" % type)
+	if spot.is_empty():
+		return Vector2i(-1, -1)
+	await tap_button(type)
+	await tap_node(spot[0])
+	game.cam.position = (game._node_pos(spot[0]) + game._node_pos(spot[1])) / 2.0
+	game._clamp_cam()
+	await process_frame
+	var placed = false
+	for id in game.buildings:
+		if game.buildings[id].pos == spot[0] and game.buildings[id].type == type:
+			placed = true
+	var before = game.roads.size()
+	await tap_button("road")
+	await tap_node(spot[0] + Vector2i(0, 1))
+	await tap_node(spot[1])
+	check(placed and game.roads.size() > before, "%s placed at %s and joined at %s" % [type, spot[0], spot[1]])
+	return spot[0]
+
+
+# Builds watchtowers, each as far towards `target` as the land allows, until a `type` site
+# that passes need() is inside the land.
+func expand_to(target: Vector2i, type: String, need: Callable) -> void:
+	for step in 6:
+		var ok = false
+		for t in game.owned:
+			if game._dist(t, target) <= 3 and game._build_problem(t, type) == "" and need.call(t):
+				ok = true
+				break
+		if ok:
+			return
+		var cands = game.owned.keys().filter(func(t): return game._build_problem(t, "watchtower") == "")
+		cands.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(target)) < Vector2(b).distance_to(Vector2(target)))
+		var at = Vector2i(-1, -1)
+		for c in cands.slice(0, 12):
+			game.cam.zoom = Vector2(1.2, 1.2)
+			game.cam.position = game._node_pos(c)
+			game._clamp_cam()
+			await process_frame
+			var spot = plan_site(c, 0, func(_q): return true, "watchtower")
+			if not spot.is_empty():
+				at = await place_joined("watchtower", c, 0, func(_q): return true)
+				break
+		check(at.x >= 0, "found a watchtower site towards %s" % target)
+		if at.x < 0:
+			return
+		var tower = {}
+		for id in game.buildings:
+			if game.buildings[id].pos == at:
+				tower = game.buildings[id]
+		var waited = 0
+		while not tower.built and waited < 240:
+			await wait_game(5.0)
+			waited += 5
+		var before = game.owned.size()
+		if not tower.built:
+			print("note: tower has %s, HQ has %s" % [tower.have, game.buildings[game.hq_id].stock])
+		check(tower.built, "watchtower at %s finished (%ds)" % [at, waited])
+		print("note: tower %d at %s built after %ds, land %d tiles" % [step + 1, at, waited, before])
+		if not tower.built:
+			return
+	check(false, "reached %s with six watchtowers" % target)
 
 
 func finish() -> void:
