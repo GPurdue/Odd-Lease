@@ -395,6 +395,12 @@ func _run() -> void:
 	check(game.roads.size() == roads_after_forester + 1, "road from HQ to sawmill")
 	await shot("02_built")
 
+	# 4a. A watchtower towards the rocky wastes while the way is still clear: you can only
+	#     build on your own land, and towers make more of it.
+	var first_seam = nearest_seam("coal", hq.pos)
+	check(not game.owned.has(first_seam) and game._build_problem(first_seam + Vector2i(0, -1), "coalmine").begins_with("Outside"), "the wastes start outside your land")
+	check((await place_tower(first_seam)).x >= 0, "a watchtower goes up towards the wastes")
+
 	# 4b. The food and stone chain: quarry by the rocks, then well, farm, mill and bakery,
 	#     each joined to the road network. Zoom out a little first to see more of the map.
 	await wheel(Vector2(270, 480), false, 4)
@@ -438,8 +444,7 @@ func _run() -> void:
 
 	# 4d. Outside the land nothing can be built; watchtowers push it out to the rocky wastes,
 	#     then a mine goes on each seam.
-	var far = nearest_seam("coal", hq_tile)
-	check(not game.owned.has(far) and game._build_problem(far + Vector2i(0, -1), "coalmine").begins_with("Outside"), "the wastes start outside your land")
+	var far = first_seam
 	for kind in ["coal", "iron"]:
 		var mine_type = kind + "mine"
 		var need = func(q): return seams_near(kind, q)
@@ -611,6 +616,7 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 # Builds watchtowers, each as far towards `target` as the land allows, until a `type` site
 # that passes need() is inside the land.
 func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bool:
+	check(await towers_built(240.0), "the first watchtower is finished")
 	for step in 6:
 		var ok = false
 		for t in game.owned:
@@ -619,27 +625,7 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bo
 				break
 		if ok:
 			return true
-		# Only spots that take the land at least a tile nearer than any tower so far, by the
-		# way a road could go round forests and ponds.
-		var walk = walk_field(target)
-		var reach = 9999
-		for src in game.land_src:
-			reach = mini(reach, walk.get(src[0], 9999))
-		var cands = []
-		for t in game.owned:
-			if game._build_problem(t, "watchtower") == "" and walk.get(t, 9999) < reach - 1:
-				cands.append(t)
-		cands.sort_custom(func(a, b): return walk[a] < walk[b])
-		var at = Vector2i(-1, -1)
-		for c in cands.slice(0, 60):
-			game.cam.zoom = Vector2(1.2, 1.2)
-			game.cam.position = game._node_pos(c)
-			game._clamp_cam()
-			await process_frame
-			var spot = plan_site(c, 0, func(_q): return true, "watchtower")
-			if not spot.is_empty():
-				at = await place_joined("watchtower", c, 0, func(_q): return true)
-				break
+		var at = await place_tower(target)
 		if at.x < 0:
 			print("note: no watchtower site towards %s" % target)
 			return false
@@ -659,6 +645,41 @@ func expand_to(target: Vector2i, type: String, need: Callable, max_d := 3) -> bo
 		if not tower.built:
 			return false
 	print("note: six watchtowers did not reach %s" % target)
+	return false
+
+
+# Places a watchtower on your land as far towards `target` as a road can reach, going
+# round forests and ponds; returns its spot, or (-1, -1) if there is none that gets nearer.
+func place_tower(target: Vector2i) -> Vector2i:
+	var walk = walk_field(target)
+	var reach = 9999
+	for id in game.buildings:   # towers still being built count too
+		var b = game.buildings[id]
+		if b.hq or b.type == "watchtower":
+			reach = mini(reach, walk.get(b.pos, 9999))
+	var cands = []
+	for t in game.owned:
+		if game._build_problem(t, "watchtower") == "" and walk.get(t, 9999) < reach - 1:
+			cands.append(t)
+	cands.sort_custom(func(a, b): return walk[a] < walk[b])
+	for c in cands.slice(0, 60):
+		game.cam.zoom = Vector2(1.2, 1.2)
+		game.cam.position = game._node_pos(c)
+		game._clamp_cam()
+		await process_frame
+		if not plan_site(c, 0, func(_q): return true, "watchtower").is_empty():
+			return await place_joined("watchtower", c, 0, func(_q): return true)
+	return Vector2i(-1, -1)
+
+
+# Waits for every watchtower to be finished (up to `limit` seconds of game time).
+func towers_built(limit: float) -> bool:
+	var waited = 0.0
+	while waited < limit:
+		if game.buildings.values().all(func(b): return b.type != "watchtower" or b.built):
+			return true
+		await wait_game(5.0)
+		waited += 5.0
 	return false
 
 
