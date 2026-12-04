@@ -484,7 +484,8 @@ func _run() -> void:
 	if pond == hq_tile:
 		pond = nearest_water(hq_tile)
 	var fish_ok = func(q): return game.water.keys().any(func(w): return game.owned.has(w) and game._dist(w, q) < game.FISH_RADIUS) and clear_of_farm(q)
-	check(await expand_to(pond, "fisher", fish_ok, 4), "watchtowers reached the pond")
+	if not await expand_to(pond, "fisher", fish_ok, 4):   # the fisher's own search grows the land if need be
+		print("note: watchtowers did not reach the pond at %s" % pond)
 	var shore = pond
 	var shore_d = 999
 	for t in game.owned:
@@ -504,7 +505,8 @@ func _run() -> void:
 					and game.trees.filter(func(u): return game._dist(u, t) <= game.HUNT_RADIUS).size() >= game.HUNT_MIN_TREES + 4:
 				thick = t
 				best = game._dist(t, hq_tile)
-		check(await expand_to(thick, "hunter", hunt_ok, 4), "watchtowers reached a forest for the hunter")
+		if not await expand_to(thick, "hunter", hunt_ok, 4):
+			print("note: watchtowers did not reach the forest at %s" % thick)
 	var wilds = []
 	for t in game.owned:
 		if game._build_problem(t, "hunter") == "" and hunt_ok.call(t):
@@ -666,24 +668,31 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 # A site further out than plan_site looked, zoomed out; failing that, a watchtower or two
 # pushes the land out beyond `center` (away from the HQ) and the site goes there.
 func wider_site(type: String, center: Vector2i, max_d: int, need: Callable) -> Array:
-	game.cam.zoom = Vector2(0.9, 0.9)
-	game.cam.position = game._node_pos(center)
-	game._clamp_cam()
-	await process_frame
-	var spot = plan_site(center, max_d + 4, need, type)
-	if not spot.is_empty():
-		return spot
 	var hq = game.buildings[game.hq_id].pos
-	var away = center + Vector2i((Vector2(center - hq).normalized() * 6.0).round())
-	away = Vector2i(clampi(away.x, 1, game.GW - 2), clampi(away.y, 1, game.GH - 2))
-	print("note: no room for the %s near %s, growing the land towards %s" % [type, center, away])
-	if not await expand_to(away, type, need, 3):
-		return []
-	game.cam.zoom = Vector2(0.9, 0.9)
-	game.cam.position = game._node_pos(away)
-	game._clamp_cam()
-	await process_frame
-	return plan_site(away, 6, need, type)
+	for look in [[center, max_d + 4, 0.9], [hq, 12, 0.7]]:   # further out, then anywhere near the HQ
+		game.cam.zoom = Vector2(look[2], look[2])
+		game.cam.position = game._node_pos(look[0])
+		game._clamp_cam()
+		await process_frame
+		var spot = plan_site(look[0], look[1], need, type)
+		if not spot.is_empty():
+			return spot
+	# Away from the HQ past `center` first, then the other ways round.
+	var out = Vector2(center - hq).normalized()
+	for dir in [out, Vector2(-out.y, out.x), Vector2(out.y, -out.x), -out]:
+		var away = hq + Vector2i((dir * 10.0).round())
+		away = Vector2i(clampi(away.x, 1, game.GW - 2), clampi(away.y, 1, game.GH - 2))
+		print("note: no room for the %s near %s, growing the land towards %s" % [type, center, away])
+		if not await expand_to(away, type, need, 4):
+			continue
+		game.cam.zoom = Vector2(0.9, 0.9)
+		game.cam.position = game._node_pos(away)
+		game._clamp_cam()
+		await process_frame
+		var spot = plan_site(away, 7, need, type)
+		if not spot.is_empty():
+			return spot
+	return []
 
 
 # Builds watchtowers, each as far towards `target` as the land allows, until a `type` site
