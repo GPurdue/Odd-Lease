@@ -104,7 +104,7 @@ func on_screen(p: Vector2i) -> bool:
 
 # A free building spot (with a free door spot) close to `near`, visible on screen.
 # If reach_from is a flag, the door must also be reachable by a new road from it.
-func free_site(near: Vector2i, need_trees: bool, reach_from = null) -> Vector2i:
+func free_site(near: Vector2i, need_trees: bool, reach_from = null, type := "") -> Vector2i:
 	for r in range(1, 10):
 		for dy in range(-r, r + 1):
 			for dx in range(-r, r + 1):
@@ -114,11 +114,19 @@ func free_site(near: Vector2i, need_trees: bool, reach_from = null) -> Vector2i:
 				var f = p + Vector2i(0, 1)
 				if not game._in_bounds(p) or not game._in_bounds(f) or not on_screen(f):
 					continue
-				if game.occ.has(f) or game._build_problem(p) != "":
+				if game.occ.has(f) or game._build_problem(p, type) != "":
 					continue
 				if reach_from != null:
 					game.occ[p] = "building"   # the building itself will block that tile
+					var yard = []
+					if type in game.LARGE:
+						for d in game.YARD:
+							if not game.occ.has(p + d):
+								game.occ[p + d] = "yard"
+								yard.append(p + d)
 					var route = game._find_path(reach_from, f)
+					for t in yard:
+						game.occ.erase(t)
 					var direct = absi(f.x - reach_from.x) + absi(f.y - reach_from.y)
 					var blocked = route.is_empty() or route.size() - 1 > maxi(direct * 2, direct + 4)
 					game.occ.erase(p)
@@ -391,7 +399,7 @@ func _run() -> void:
 
 	# 4. Sawmill beside the HQ.
 	await tap_button("sawmill")
-	var sm = free_site(hq.pos + Vector2i(-3, 0), false, hq_flag)
+	var sm = free_site(hq.pos + Vector2i(-3, 0), false, hq_flag, "sawmill")
 	check(sm.x >= 0, "found a sawmill site reachable from the HQ")
 	if sm.x < 0:
 		finish()
@@ -633,6 +641,8 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 	game._clamp_cam()
 	await process_frame
 	var spot = plan_site(center, max_d, need, type)
+	if spot.is_empty():   # crowded near the HQ (large buildings need a yard): look further
+		spot = await wider_site(type, center, max_d, need)
 	check(not spot.is_empty(), "found a %s site joined to the roads" % type)
 	if spot.is_empty():
 		return Vector2i(-1, -1)
@@ -651,6 +661,29 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 	await tap_node(spot[1])
 	check(placed and game.roads.size() > before, "%s placed at %s and joined at %s" % [type, spot[0], spot[1]])
 	return spot[0]
+
+
+# A site further out than plan_site looked, zoomed out; failing that, a watchtower or two
+# pushes the land out beyond `center` (away from the HQ) and the site goes there.
+func wider_site(type: String, center: Vector2i, max_d: int, need: Callable) -> Array:
+	game.cam.zoom = Vector2(0.9, 0.9)
+	game.cam.position = game._node_pos(center)
+	game._clamp_cam()
+	await process_frame
+	var spot = plan_site(center, max_d + 4, need, type)
+	if not spot.is_empty():
+		return spot
+	var hq = game.buildings[game.hq_id].pos
+	var away = center + Vector2i((Vector2(center - hq).normalized() * 6.0).round())
+	away = Vector2i(clampi(away.x, 1, game.GW - 2), clampi(away.y, 1, game.GH - 2))
+	print("note: no room for the %s near %s, growing the land towards %s" % [type, center, away])
+	if not await expand_to(away, type, need, 3):
+		return []
+	game.cam.zoom = Vector2(0.9, 0.9)
+	game.cam.position = game._node_pos(away)
+	game._clamp_cam()
+	await process_frame
+	return plan_site(away, 6, need, type)
 
 
 # Builds watchtowers, each as far towards `target` as the land allows, until a `type` site
