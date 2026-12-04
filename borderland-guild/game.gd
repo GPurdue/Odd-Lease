@@ -3050,8 +3050,7 @@ func _build_demo() -> void:
 			"forester":
 				anchor = wc if wc.x >= 0 else HQ_POS
 			"hunter":   # in a forest the woodcutter won't be felling
-				need = func(p): return trees.filter(func(tr): return owned.has(tr) and _dist(tr, p) <= HUNT_RADIUS
-					and (wc.x < 0 or _dist(tr, wc) > WOOD_RADIUS)).size() >= HUNT_MIN_TREES + 2
+				need = func(p): return _demo_wild(p, wc) >= HUNT_MIN_TREES + 2
 			"quarry":
 				need = func(p): return _nearest(rocks.keys(), p, QUARRY_RADIUS - 2) != null
 			"fisher":
@@ -3077,6 +3076,15 @@ func _build_demo() -> void:
 	cam.zoom = Vector2(1.2, 1.2)
 	cam.position = _node_pos(HQ_POS + Vector2i(2, 2))
 	_toast("Demo town: every building at work. Tap the star to go back to your game")
+
+
+# Trees on your land within a hunter's reach of p that the woodcutter at wc won't fell.
+func _demo_wild(p: Vector2i, wc: Vector2i) -> int:
+	var n = 0
+	for t in trees:
+		if owned.has(t) and _dist(t, p) <= HUNT_RADIUS and (wc.x < 0 or _dist(t, wc) > WOOD_RADIUS):
+			n += 1
+	return n
 
 
 # Free ground around p where a farm could sow.
