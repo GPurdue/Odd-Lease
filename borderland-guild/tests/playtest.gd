@@ -163,12 +163,20 @@ func plan_site(center: Vector2i, max_d: int, need: Callable, type := "") -> Arra
 						joins.append(q)
 				joins.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(f)) < Vector2(b).distance_to(Vector2(f)))
 				game.occ[p] = "building"
+				var yard = []   # a large building's yard is off limits to its road too
+				if type in game.LARGE:
+					for d in game.YARD:
+						if not game.occ.has(p + d):
+							game.occ[p + d] = "yard"
+							yard.append(p + d)
 				var found = null
 				for q in joins.slice(0, 40 if type in ["watchtower", "fisher", "woodcutter", "hunter"] else 16):
 					if acceptable_route(f, q, 3 if type in ["watchtower", "fisher", "woodcutter", "hunter"] else 1):
 						found = q
 						break
 				game.occ.erase(p)
+				for t in yard:
+					game.occ.erase(t)
 				if found != null:
 					return [p, found]
 	return []
@@ -425,7 +433,7 @@ func _run() -> void:
 		# reach the wastes). With 10 tools to start with, the last buildings wait for the toolmaker's.
 		["smelter", hq_tile + Vector2i(-3, 4), 5, func(q): return clear_of_farm(q)],
 		["toolmaker", hq_tile + Vector2i(3, -4), 5, func(q): return clear_of_farm(q)],
-		["smokehouse", hq_tile + Vector2i(-4, 3), 7, func(q): return clear_of_farm(q)],
+		["smokehouse", hq_tile + Vector2i(-4, 3), 9, func(q): return clear_of_farm(q)],
 	]
 	for c in chain:
 		await place_joined(c[0], c[1], c[2], c[3])
