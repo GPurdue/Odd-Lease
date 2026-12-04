@@ -228,10 +228,10 @@ func trees_near(p: Vector2i, r: int) -> int:
 
 
 # Trees in the hunter's range that no woodcutter can reach (so they won't be felled).
-func wild_trees_near(p: Vector2i) -> int:
+func wild_trees_near(p: Vector2i, own := true) -> int:
 	var n = 0
 	for t in game.trees:
-		if game._dist(t, p) > game.HUNT_RADIUS or not game.owned.has(t):
+		if game._dist(t, p) > game.HUNT_RADIUS or (own and not game.owned.has(t)):
 			continue
 		var safe = true
 		for id in game.buildings:
@@ -494,7 +494,8 @@ func _run() -> void:
 			shore_d = game._dist(t, hq_tile)
 	await place_joined("fisher", shore, 4, fish_ok)
 	# The hunter, in the wildest forest on your land.
-	var hunt_ok = func(q): return game.trees.filter(func(t): return game.owned.has(t) and game._dist(t, q) <= game.HUNT_RADIUS).size() >= game.HUNT_MIN_TREES + 2 and clear_of_farm(q)
+	# Trees no woodcutter can reach, so the forest is still there once the hunter moves in.
+	var hunt_ok = func(q): return wild_trees_near(q) >= game.HUNT_MIN_TREES + 1 and clear_of_farm(q)
 	# No forest on your land: a watchtower towards the nearest thick one.
 	if not game.owned.keys().any(func(t): return game._build_problem(t, "hunter") == "" and hunt_ok.call(t)):
 		var thick = hq_tile
@@ -502,7 +503,7 @@ func _run() -> void:
 		for t in game.trees:
 			t = t + Vector2i(0, 1)   # an open tile in among the trees
 			if game._in_bounds(t) and not game.occ.has(t) and game._dist(t, hq_tile) < best \
-					and game.trees.filter(func(u): return game._dist(u, t) <= game.HUNT_RADIUS).size() >= game.HUNT_MIN_TREES + 4:
+					and wild_trees_near(t, false) >= game.HUNT_MIN_TREES + 4:
 				thick = t
 				best = game._dist(t, hq_tile)
 		if not await expand_to(thick, "hunter", hunt_ok, 4):
@@ -650,9 +651,14 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 		return Vector2i(-1, -1)
 	await tap_button(type)
 	await tap_node(spot[0])
-	game.cam.position = (game._node_pos(spot[0]) + game._node_pos(spot[1])) / 2.0
-	game._clamp_cam()
-	await process_frame
+	# Frame the door flag and the join; near the map's edge the view can't centre on them,
+	# so fall back to whichever keeps both clear of the top bar.
+	for look in [(game._node_pos(spot[0]) + game._node_pos(spot[1])) / 2.0, game._node_pos(spot[0]), game._node_pos(spot[1])]:
+		game.cam.position = look
+		game._clamp_cam()
+		await process_frame
+		if on_screen(spot[0] + Vector2i(0, 1)) and on_screen(spot[1]):
+			break
 	var placed = false
 	for id in game.buildings:
 		if game.buildings[id].pos == spot[0] and game.buildings[id].type == type:
@@ -661,7 +667,7 @@ func place_joined(type: String, center: Vector2i, max_d: int, need: Callable) ->
 	await tap_button("road")
 	await tap_node(spot[0] + Vector2i(0, 1))
 	await tap_node(spot[1])
-	check(placed and game.roads.size() > before, "%s placed at %s and joined at %s" % [type, spot[0], spot[1]])
+	check(placed and game.roads.size() > before, "%s placed at %s and joined at %s%s" % [type, spot[0], spot[1], "" if placed and game.roads.size() > before else " (placed %s, game says: %s)" % [placed, game.msg]])
 	return spot[0]
 
 
@@ -678,7 +684,7 @@ func wider_site(type: String, center: Vector2i, max_d: int, need: Callable) -> A
 		if not spot.is_empty():
 			return spot
 	# Away from the HQ past `center` first, then the other ways round.
-	var out = Vector2(center - hq).normalized()
+	var out = Vector2(center - hq).normalized() if center != hq else Vector2(1, 0)
 	for dir in [out, Vector2(-out.y, out.x), Vector2(out.y, -out.x), -out]:
 		var away = hq + Vector2i((dir * 10.0).round())
 		away = Vector2i(clampi(away.x, 1, game.GW - 2), clampi(away.y, 1, game.GH - 2))
