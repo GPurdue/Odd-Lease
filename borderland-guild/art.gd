@@ -395,11 +395,14 @@ func build() -> void:
 		_add("flag%d" % i, fl)
 	_add("log", grid(LOG))
 	_add("plank", grid(PLANK))
+	_add("log_c", _soften(grid(LOG)))   # on the map: no dark edges
+	_add("plank_c", _soften(grid(PLANK)))
 	for name in ["stone", "wheat", "flour", "water", "bread", "fish", "meat", "rations", "pond",
 			"coal", "ironore", "iron", "tools"]:
 		var g = grid({"stone": STONE, "wheat": WHEAT, "flour": FLOUR, "water": WATER, "bread": BREAD,
 			"fish": FISH, "meat": MEAT, "rations": RATIONS, "pond": POND, "coal": COAL, "ironore": IRONORE,
 			"iron": IRON, "tools": TOOLS}[name])
+		_add(name + "_c", _carried(g))
 		outline(g)
 		_add(name, g)
 	_add("rock_big", _rock(16, 12, 1))
@@ -948,6 +951,14 @@ func _soft_log() -> Image:
 		for x in img.get_width():
 			if img.get_pixel(x, y) == PAL["k"]:
 				img.set_pixel(x, y, PAL["W"] if y == 0 else PAL["b"])   # light catches the top
+	return img
+
+
+# A good as seen on the map, carried or waiting at a flag: rimmed in its own shade instead of
+# a dark outline, so it sits quietly on the road.
+func _carried(g: Image) -> Image:
+	var img = g.duplicate()
+	soft_outline(img)
 	return img
 
 
