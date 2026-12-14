@@ -447,6 +447,7 @@ func build() -> void:
 	_add("mill_icon", icon)
 	_add("build_icon", _build_icon())
 	_add("flag_icon", _flag_icon())
+	_add("dist_icon", _dist_icon())
 	for n in [1, 2, 3]:
 		_add("speed%d" % n, _speed_icon(n))
 	_add("speed_half", _speed_icon(1, 0.5))
@@ -2570,6 +2571,36 @@ func _flag_icon() -> Image:
 			fill(img, x, y0 + 1, x, y1 - 1, "F")
 	fill(img, 2, 15, 7, 16, "s")
 	fill(img, 3, 15, 6, 15, "S")
+	soft_outline(img)
+	return img
+
+
+# A signpost for the distribution screen: a post with three arrow boards, one gold, pointing
+# different ways, set in a stone.
+func _dist_icon() -> Image:
+	var img = Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	fill(img, 8, 2, 8, 15, "W")
+	fill(img, 9, 2, 9, 15, "w")
+	# boards: [left end, right end, top row, pointing right, light, shade]
+	for bd in [[3, 15, 3, true, "Z", "z"], [2, 13, 7, false, "p", "P"], [5, 15, 11, true, "p", "P"]]:
+		var x0: int = bd[0]
+		var x1: int = bd[1]
+		var y0: int = bd[2]
+		fill(img, x0, y0, x1, y0 + 2, bd[5])
+		fill(img, x0, y0, x1, y0, bd[4])
+		if bd[3]:   # a point on the right
+			px(img, x1 + 1, y0 + 1, bd[5])
+			px(img, x1, y0, bd[5])
+			px(img, x1, y0 + 2, "Y" if bd[4] == "Z" else "N")
+		else:
+			px(img, x0 - 1, y0 + 1, bd[5])
+			px(img, x0, y0, bd[5])
+			px(img, x0, y0 + 2, "N")
+		fill(img, x0 + (0 if bd[3] else 1), y0 + 2, x1 - (1 if bd[3] else 0), y0 + 2, "Y" if bd[4] == "Z" else "N")
+	px(img, 8, 2, "y")
+	px(img, 9, 2, "y")
+	fill(img, 5, 15, 12, 16, "s")
+	fill(img, 6, 15, 11, 15, "S")
 	soft_outline(img)
 	return img
 

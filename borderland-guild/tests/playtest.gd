@@ -594,6 +594,82 @@ func _run() -> void:
 	game._clamp_cam()
 	await shot("05_forest")
 
+	# 6b. Distribution: the HQ's card opens it. Tapping a building moves it up the queue for a
+	#     good and goods follow the new order; one can be turned off; the order is saved.
+	await tap_button("road")
+	game.cam.position = game._node_pos(hq.pos)
+	game._clamp_cam()
+	await process_frame
+	await tap_node(hq.pos)
+	await process_frame
+	check(game.info_panel.visible and game.info_title.text == "Headquarters" and game.info_dist.is_visible_in_tree(),
+		"the HQ's card has a Distribution button")
+	await tap_at(game.info_dist.get_global_rect().get_center())
+	await process_frame
+	check(game.dist_panel.visible and not game.info_panel.visible, "the Distribution button opens the distribution screen")
+	check(game.dist_order.has("bread") and game.dist_order.has("log") and game.dist_order.has("plank")
+		and game.dist_order.bread.map(func(e): return e[0]) == ["quarry", "coalmine", "ironmine"],
+		"bread, logs and planks are shared out; bread goes to the quarry first by default (%s)" % [game.dist_order.get("bread")])
+	var eaters = ["quarry", "coalmine", "ironmine"].map(func(t): return building(t))
+	if eaters.any(func(b): return b.is_empty()):
+		check(false, "found a quarry and both mines to share bread between")
+	else:
+		# Tap the iron mine's board until it is first in the queue for bread.
+		for i in 3:
+			var at = game.dist_order.bread.map(func(e): return e[0]).find("ironmine")
+			if at > 0:
+				await tap_at(game.dist_cells.bread[at][0].get_global_rect().get_center())
+		check(game.dist_order.bread[0][0] == "ironmine" and game.dist_cells.bread.size() == 3,
+			"tapping the iron mine moves it to the front for bread (%s)" % [game.dist_order.bread])
+		await shot("06b_distribution")
+		# All three want bread: new bread goes to the iron mine, wherever it is.
+		var saved_req = eaters.map(func(b): return b.req.get("bread", 0))
+		for b in eaters:
+			b.req.bread = maxi(b.req.get("bread", 0), 1)
+		var dest = game._pick_consumer("bread", hq_flag)
+		check(dest != null and dest.get("type") == "ironmine", "new bread goes to the iron mine first (to %s)" % (dest.get("type") if dest else "nowhere"))
+		# Stores send their last loaf to the iron mine too (or keep it for it while its road is busy).
+		var stores = game._stores()
+		var held_bread = stores.map(func(st): return st.stock.get("bread", 0))
+		for st in stores:
+			st.stock.bread = 0
+		hq.stock.bread = 1
+		var before = eaters.map(func(b): return b.incoming.get("bread", 0))
+		game._dispatch_from_hq()
+		var sent = 1 - hq.stock.bread
+		check(eaters[0].incoming.get("bread", 0) == before[0] and eaters[1].incoming.get("bread", 0) == before[1]
+			and (eaters[2].incoming.get("bread", 0) == before[2] + sent),
+			"the HQ sends bread to the iron mine before the quarry and coal mine (sent %d)" % sent)
+		for i in stores.size():
+			stores[i].stock.bread = held_bread[i] - (sent if stores[i].hq else 0)
+		for i in 3:
+			eaters[i].req.bread = saved_req[i]
+		# Turned off: none goes to the iron mine; the quarry is next.
+		await tap_at(game.dist_cells.bread[0][1].get_global_rect().get_center())
+		check(game.dist_order.bread[0] == ["ironmine", false], "the On button turns the iron mine off for bread")
+		for b in eaters:
+			b.req.bread = maxi(b.req.get("bread", 0), 1)
+		dest = game._pick_consumer("bread", hq_flag)
+		check(dest != null and dest.get("type") == "quarry", "with the iron mine off, bread goes to the quarry (to %s)" % (dest.get("type") if dest else "nowhere"))
+		for i in 3:
+			eaters[i].req.bread = saved_req[i]
+		await shot("06c_distribution_off")
+		await tap_at(game.dist_cells.bread[0][1].get_global_rect().get_center())
+		# Saved and loaded: the order and the off switches come back; an old save gets the defaults.
+		game._dist_toggle("log", "smokehouse")
+		var want = str(game.dist_order)
+		var d = bytes_to_var(var_to_bytes(game._save_data()))   # as written to and read from the file
+		game._dist_setup({})
+		check(game.dist_order.bread[0][0] == "quarry" and game.dist_order.log.all(func(e): return e[1]),
+			"a save from before distribution loads with the default order")
+		game._dist_setup(d.get("dist", {}))
+		check(str(game.dist_order) == want and game.dist_order.bread[0] == ["ironmine", true]
+			and not game.dist_order.log.filter(func(e): return e[0] == "smokehouse")[0][1],
+			"the distribution order and off switches are saved and loaded (%s)" % [game.dist_order])
+		game._dist_toggle("log", "smokehouse")
+	await tap_button("road")
+	check(not game.dist_panel.visible, "a bar button closes the distribution screen")
+
 	# 7. Removing things: two taps each. A building (its flag stays), a road, a flag with its
 	#    building, a flag between two roads (they join up), and the HQ (refused). Then the economy keeps running without errors.
 	await tap_button("remove")

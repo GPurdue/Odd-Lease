@@ -20,6 +20,8 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
    Large buildings (sawmill, farm, mill, bakery, smokehouse, smelter, toolmaker, storehouse) also need the
    tiles either side and the one behind clear; if anything is in the way those tiles flash red.
 7. Tap a building to see the area it works. **Remove** takes away buildings, flags and roads (tap twice).
+   Tap the HQ (or a storehouse) and then **Distribution** to choose where shared goods go first:
+   tap a building to move it up the queue, or tap **On** to stop sending that good there.
 8. **Speed** cycles x1 / x3 / x6 / x0.5. Drag to look around; pinch, scroll or use the + / - buttons to zoom.
    On desktop, arrows or WASD pan, + and - zoom, and Esc closes menus.
 9. The note and speaker buttons under the zoom turn the music and the sound effects on or off.
@@ -39,14 +41,16 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
 - Storage: storehouse (planks and stone) keeps spare goods out where they are made and needed
 - Metal: coal mine and iron mine on the rocky wastes (fed with bread or rations) → smelter (iron) → toolmaker (tools, with a plank)
 
-Goods go straight to the building that needs them: one that has none comes first, otherwise
-the shortest walk by road, though a building with fewer in hand can win from a little further
-away. Workshops hold up to 4 of each input. Goods nobody needs go to the nearest store by road
+Goods go straight to the building that needs them. When several kinds of building want the
+same good (logs, planks, bread and rations), the distribution settings decide which kind is
+served first; by default building sites come first for logs and planks, the quarry first for
+bread and the mines first for rations. Among buildings of one kind, one that has none comes
+first, otherwise the shortest walk by road, though a building with fewer in hand can win from a
+little further away. Workshops hold up to 4 of each input. Goods nobody needs go to the nearest store by road
 (the HQ or a storehouse), and a building that asks for a good gets it from the nearest store
 that has one. The bar at the top shows the total in all stores.
 
 ## Future updates
-- Distribution settings: choose where each good goes first, e.g. coal to the smelter.
 
 ### End game
 - **The Guild Hall is the win.** It needs every production chain running (see below). Finishing

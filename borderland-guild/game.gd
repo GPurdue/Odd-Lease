@@ -119,6 +119,18 @@ const RECIPES = {
 }
 # Mines: the seam they dig and the good it gives. They go on the wastes and dig seams nearby.
 const MINES = {"coalmine": ["coal", "coal"], "ironmine": ["iron", "ironore"]}
+# Workers who eat as they go, and what they eat.
+const EATERS = ["quarry", "coalmine", "ironmine"]
+const FOODS = ["bread", "rations"]
+# Distribution: for each good that more than one kind of building wants, who is served
+# first. "build" is any building site waiting for materials. Goods not listed here (added
+# later to RECIPES or COSTS) start with the building sites, then in build menu order.
+const DIST_DEFAULT = {
+	"log": ["build", "sawmill", "smokehouse"],
+	"plank": ["build", "toolmaker"],
+	"bread": ["quarry", "coalmine", "ironmine"],
+	"rations": ["coalmine", "ironmine", "quarry"],
+}
 # Large buildings also take the tiles either side and the one behind (their yard), so
 # nothing else can be built, planted or routed there.
 const LARGE = ["hq", "sawmill", "farm", "mill", "bakery", "smokehouse", "smelter", "toolmaker", "storehouse"]
@@ -328,6 +340,7 @@ const KING_TIPS = {
 	"needs tools": "A new worker needs a tool before starting. A toolmaker can make more.",
 	"no trees": "The woodcutter has felled every tree nearby. A forester will plant more.",
 	"no room": "There's no room left around that building. Give it some open ground.",
+	"share": "Two kinds of building want the same goods. Tap the castle, then Distribution, to choose who is served first.",
 }
 var tutorial_on = true    # the King's hints and glowing buttons (kept with the settings)
 var king_told = {}        # tips he has already given
@@ -356,6 +369,13 @@ var info_goods: HBoxContainer
 var info_text: Label
 var info_for = -2                # which building the card was last filled for
 var info_sig = ""                # what its goods row last showed
+var info_dist: Button            # opens the distribution screen (on a store's card)
+# Distribution: good -> [[consumer, on], ...], first served first. Saved with the game.
+var dist_order = {}
+var dist_panel: PanelContainer
+var dist_scroll: ScrollContainer
+var dist_rows: VBoxContainer
+var dist_cells = {}              # good -> [[building button, on/off button], ...] in order
 var goal_panel: PanelContainer
 var goal_icon: TextureRect
 var goal_text: Label
@@ -430,6 +450,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 	_load_settings()
+	_dist_setup({})
 	_build_ui()
 	_setup_audio()
 	_make_ponds()
@@ -719,6 +740,7 @@ func _build_ui() -> void:
 		grid.add_child(btn)
 		build_buttons[t] = btn
 	_choose_tab(build_tab)
+	_build_dist(ui)
 
 
 # A button for the bar along the bottom: a wooden board with its picture and its name
@@ -927,6 +949,240 @@ func _build_info(ui: Control) -> void:
 	info_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_shadowed(info_text)
 	col.add_child(info_text)
+	# On a store's card: the way to the distribution screen.
+	info_dist = _wood_button("Distribution", "dist_icon")
+	info_dist.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	info_dist.custom_minimum_size.y = 44
+	info_dist.pressed.connect(_open_dist)
+	col.add_child(info_dist)
+
+
+# The distribution screen: a framed panel like the build menu, one board per good that
+# several kinds of building want, with those buildings in the order they are served.
+func _build_dist(ui: Control) -> void:
+	dist_panel = PanelContainer.new()
+	dist_panel.add_theme_stylebox_override("panel", _tex_box("ui_panel", 15, 16))
+	dist_panel.anchor_left = 0.5
+	dist_panel.anchor_right = 0.5
+	dist_panel.anchor_top = 1.0
+	dist_panel.anchor_bottom = 1.0
+	dist_panel.offset_bottom = -BOTTOM_BAR
+	dist_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	dist_panel.visible = false
+	ui.add_child(dist_panel)
+	var col = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	dist_panel.add_child(col)
+	var head = Control.new()   # room for the name plate, which sits over the top of the frame
+	head.custom_minimum_size = Vector2(0, 8)
+	col.add_child(head)
+	var plate = PanelContainer.new()
+	var plate_box = _tex_box("ui_plaque", 8, 0)
+	plate_box.content_margin_left = 28
+	plate_box.content_margin_right = 28
+	plate_box.content_margin_top = 10
+	plate_box.content_margin_bottom = 6
+	plate.add_theme_stylebox_override("panel", plate_box)
+	plate.anchor_left = 0.5
+	plate.anchor_right = 0.5
+	plate.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	plate.offset_top = -40
+	var title = _small_label("Distribution", 16, UI_GOLD)
+	title.add_theme_font_override("font", font_bold)
+	_shadowed(title)
+	plate.add_child(title)
+	head.add_child(plate)
+	var shut = Button.new()
+	shut.icon = art.scaled("remove_icon", 1)
+	shut.flat = true
+	shut.focus_mode = Control.FOCUS_NONE
+	shut.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for st in ["normal", "hover", "pressed"]:
+		shut.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	shut.anchor_left = 1.0
+	shut.anchor_right = 1.0
+	shut.offset_left = -36
+	shut.offset_top = -12
+	shut.offset_bottom = 24
+	shut.pressed.connect(func(): _sfx("click"); dist_panel.visible = false)
+	head.add_child(shut)
+	var hint = _small_label("Number 1 gets the goods first.\nTap a building to move it up.", 16, Color("cdb994"))
+	_shadowed(hint)
+	col.add_child(hint)
+	dist_scroll = ScrollContainer.new()
+	dist_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dist_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER   # drag or wheel; no bar
+	dist_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(dist_scroll)
+	dist_rows = VBoxContainer.new()
+	dist_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dist_rows.add_theme_constant_override("separation", 6)
+	dist_scroll.add_child(dist_rows)
+
+
+func _open_dist() -> void:
+	sel_building = -1
+	build_panel.visible = false
+	_king_hide()
+	dist_panel.visible = true
+	_dist_refresh()
+	dist_scroll.scroll_vertical = 0
+
+
+# Fills the distribution screen from the current settings.
+func _dist_refresh() -> void:
+	if dist_rows == null:
+		return
+	for c in dist_rows.get_children():
+		dist_rows.remove_child(c)
+		c.queue_free()
+	dist_cells = {}
+	var panel_w = minf(_view_size().x, 620.0)
+	var most = 3
+	for g in dist_order:
+		most = maxi(most, dist_order[g].size())
+	# Every building one width, so the boards line up whether they hold two or three.
+	var cell_w = floorf((panel_w - 32.0 - 20.0 - 84.0 - 8.0 - 6.0 * (most - 1)) / most)
+	for g in dist_order:
+		var row = PanelContainer.new()
+		var look = _tex_box("ui_card", 10, 0)
+		look.content_margin_left = 10
+		look.content_margin_right = 10
+		look.content_margin_top = 8
+		look.content_margin_bottom = 8
+		row.add_theme_stylebox_override("panel", look)
+		dist_rows.add_child(row)
+		var hb = HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		row.add_child(hb)
+		var good = VBoxContainer.new()   # the good: its icon over its name
+		good.custom_minimum_size = Vector2(84, 0)
+		good.alignment = BoxContainer.ALIGNMENT_CENTER
+		good.add_theme_constant_override("separation", 6)
+		hb.add_child(good)
+		var ic = TextureRect.new()
+		ic.texture = art.scaled(g, 4 if art.tex[g].get_width() <= 10 else 3)
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		ic.custom_minimum_size = Vector2(0, 40)
+		good.add_child(ic)
+		var gl = _small_label(g.capitalize(), 16, UI_GOLD)
+		gl.clip_text = true
+		gl.custom_minimum_size = Vector2(84, 0)
+		_shadowed(gl)
+		good.add_child(gl)
+		var cells = HBoxContainer.new()
+		cells.add_theme_constant_override("separation", 6)
+		hb.add_child(cells)
+		dist_cells[g] = []
+		var order: Array = dist_order[g]
+		for i in order.size():
+			var key: String = order[i][0]
+			var on: bool = order[i][1]
+			var cell = VBoxContainer.new()
+			cell.add_theme_constant_override("separation", 4)
+			cell.custom_minimum_size = Vector2(cell_w, 0)
+			cells.add_child(cell)
+			var main = _dist_board(92)
+			main.tooltip_text = "%s: tap to serve sooner" % _dist_name(key)
+			main.pressed.connect(_dist_raise.bind(g, key))
+			cell.add_child(main)
+			var box = VBoxContainer.new()
+			box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			box.offset_top = 6
+			box.offset_bottom = -6
+			box.add_theme_constant_override("separation", 0)
+			box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			main.add_child(box)
+			var pic = TextureRect.new()
+			var pic_name = "scaffold" if key == "build" else ("mill_icon" if key == "mill" else key)
+			pic.texture = art.scaled(pic_name, 2 if art.imgs[pic_name].get_height() <= 34 else 1)
+			pic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+			pic.custom_minimum_size = Vector2(0, 62)
+			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			box.add_child(pic)
+			var nl = _small_label(_dist_name(key), 16, UI_TEXT if on else Color("9a8a70"))
+			nl.clip_text = true
+			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_shadowed(nl)
+			box.add_child(nl)
+			# Its place in the queue in the top left corner, or a red cross when it is off.
+			if on:
+				var rank = _small_label(str(i + 1), 16, UI_GOLD)
+				rank.add_theme_font_override("font", font_bold)
+				_shadowed(rank)
+				rank.position = Vector2(9, 6)
+				rank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				main.add_child(rank)
+			else:
+				pic.modulate = Color(0.55, 0.55, 0.55, 0.75)
+				var cross = TextureRect.new()
+				cross.texture = art.scaled("remove_icon", 1)
+				cross.position = Vector2(8, 8)
+				cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				main.add_child(cross)
+			var tog = _dist_board(34)
+			tog.tooltip_text = "Send %s here or not" % g
+			tog.pressed.connect(_dist_toggle.bind(g, key))
+			cell.add_child(tog)
+			var tl = _small_label("On" if on else "Off", 16, Color("b8e08a") if on else Color("ff9a7a"))
+			tl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_shadowed(tl)
+			tog.add_child(tl)
+			dist_cells[g].append([main, tog])
+	_dist_fit()
+
+
+# A wooden board to press, `h` tall, for the distribution screen.
+func _dist_board(h: int) -> Button:
+	var btn = _icon_button("", null)
+	btn.add_theme_stylebox_override("normal", _tex_box("ui_tab", 10, 0))
+	btn.add_theme_stylebox_override("hover", _tex_box("ui_btn_hover", 10, 0))
+	btn.add_theme_stylebox_override("pressed", _tex_box("ui_card_down", 10, 0))
+	btn.custom_minimum_size = Vector2(0, h)
+	btn.size_flags_vertical = Control.SIZE_FILL
+	return btn
+
+
+# Sizes the distribution screen to its boards, no taller than the room between the bars.
+func _dist_fit() -> void:
+	var vs = _view_size()
+	var panel_w = minf(vs.x, 620.0)
+	dist_panel.offset_left = -panel_w / 2.0
+	dist_panel.offset_right = panel_w / 2.0
+	var rows_h = dist_rows.get_combined_minimum_size().y
+	var want = 32.0 + 8.0 + 8.0 + 40.0 + 8.0 + rows_h
+	dist_panel.offset_top = -BOTTOM_BAR - minf(want, vs.y - top_bar_h - BOTTOM_BAR - 16.0)
+
+
+# A small wooden board button with an icon beside its name.
+func _wood_button(text: String, icon: String) -> Button:
+	var btn = _icon_button("", null)
+	var looks = {"normal": _tex_box("ui_tab", 10, 0), "hover": _tex_box("ui_btn_hover", 10, 0),
+			"pressed": _tex_box("ui_card_down", 10, 0)}
+	for st in looks:
+		btn.add_theme_stylebox_override(st, looks[st])
+	var inner = HBoxContainer.new()
+	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	inner.offset_left = 12
+	inner.offset_right = -14
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_theme_constant_override("separation", 8)
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(inner)
+	var ic = TextureRect.new()
+	ic.texture = art.scaled(icon, 2)
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inner.add_child(ic)
+	var tl = _small_label(text, 16, UI_TEXT)
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shadowed(tl)
+	inner.add_child(tl)
+	# Wide enough for the icon and name: a Button doesn't size itself to its children.
+	btn.custom_minimum_size.x = 12 + ic.texture.get_width() + 8 + font_regular.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 14
+	return btn
 
 
 # One good on the card: its icon, with "have/want" under it when there's a count to show.
@@ -958,7 +1214,7 @@ func _update_info() -> void:
 	if info_panel == null:
 		return
 	var b = buildings.get(sel_building)
-	info_panel.visible = b != null and not build_panel.visible
+	info_panel.visible = b != null and not build_panel.visible and not dist_panel.visible
 	if b == null:
 		info_for = -2
 		info_sig = ""
@@ -982,6 +1238,7 @@ func _update_info() -> void:
 	info_state.text = state
 	info_state.add_theme_color_override("font_color", Color("ff9a7a") if bad else Color("b8e08a"))
 	info_bar.visible = not b.built
+	info_dist.visible = _is_store(b)
 	if not b.built:
 		var need = 0
 		var got = 0
@@ -1135,7 +1392,7 @@ func _king_hide() -> void:
 	tw.tween_property(king_board, "modulate:a", 0.0, 0.15)
 	tw.parallel().tween_property(king_board, "offset_left", 40.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(king_pic, "scale", Vector2.ZERO, 0.25).set_delay(0.05).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func(): king_holder.visible = king_up and not build_panel.visible and not info_panel.visible)
+	tw.tween_callback(func(): king_holder.visible = king_up and not build_panel.visible and not info_panel.visible and not dist_panel.visible)
 
 
 func _king_input(e: InputEvent) -> void:
@@ -1162,7 +1419,7 @@ func _skip_tutorial() -> void:
 func _update_king(dt: float) -> void:
 	if king_holder == null:
 		return
-	var busy = build_panel.visible or info_panel.visible   # out of the way of the menu and card
+	var busy = build_panel.visible or info_panel.visible or dist_panel.visible   # out of the way of the menu and card
 	if busy:
 		king_holder.visible = false
 	elif king_up:
@@ -1202,6 +1459,16 @@ func _king_tips() -> void:
 		if r.state == "carry":
 			_king_tip("carry")
 			break
+	if not king_told.has("share"):   # two kinds of building waiting for the same good
+		for g in dist_order:
+			var kinds = {}
+			for id in buildings:
+				var b = buildings[id]
+				if not _is_store(b) and b.req.get(g, 0) > 0:
+					kinds[b.type if b.built else "build"] = true
+			if kinds.size() >= 2:
+				_king_tip("share")
+				break
 
 
 # Where the gold ring should go: the button, card or map flag the player needs next.
@@ -1613,8 +1880,10 @@ func _on_btn(key: String) -> void:
 		_bar_look(speed_btn, art.scaled(SPEEDS[speed_idx][2], 2), SPEEDS[speed_idx][1])
 	elif key == "build":
 		build_panel.visible = not build_panel.visible
+		dist_panel.visible = false
 	else:
 		build_panel.visible = false
+		dist_panel.visible = false
 		_set_mode(key)
 
 
@@ -2143,6 +2412,7 @@ func _layout() -> void:
 	build_panel.offset_left = -panel_w / 2.0
 	build_panel.offset_right = panel_w / 2.0
 	build_panel.offset_top = -BOTTOM_BAR - minf(rows * 154.0 + 32.0 + 16.0 + 48.0, vs.y - top_bar_h - BOTTOM_BAR - 16.0)
+	_dist_refresh()
 	_clamp_cam()
 
 
@@ -2207,6 +2477,8 @@ func _clamp_cam() -> void:
 
 func _over_ui(sp: Vector2) -> bool:
 	if build_panel.visible and build_panel.get_global_rect().has_point(sp):
+		return true
+	if dist_panel.visible and dist_panel.get_global_rect().has_point(sp):
 		return true
 	if zoom_box.visible and zoom_box.get_global_rect().has_point(sp):
 		return true
@@ -2299,6 +2571,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_zoom_at(1.0 / 1.25, _view_size() / 2.0)
 			KEY_ESCAPE:
 				build_panel.visible = false
+				dist_panel.visible = false
 				sel_flag = null
 				sel_building = -1
 				remove_pending = null
@@ -2523,7 +2796,7 @@ func _process(delta: float) -> void:
 
 
 func _update_hud() -> void:
-	zoom_box.visible = not build_panel.visible   # out of the way of the build menu
+	zoom_box.visible = not build_panel.visible and not dist_panel.visible   # out of the way of the menus
 	var total = _store_totals()
 	for g in GOODS:
 		stock_labels[g].text = str(total.get(g, 0))
@@ -2868,35 +3141,49 @@ func _dispatch_from_hq() -> void:
 	var held = {}   # store id -> goods kept back for earlier buildings whose road is busy
 	for s in stores:
 		held[s.id] = {}
+	# Every open request: the kinds of building the player puts first come first, then a
+	# building with none in hand, then the order they were built. One turned off gets none.
+	var asks = []
 	for id in buildings:
 		var b = buildings[id]
-		if _is_store(b) or b.req.values().all(func(n): return n <= 0):
+		if _is_store(b):
 			continue
-		# The stores it can reach, nearest by road first.
-		var near = []
-		if stores.size() == 1:
-			if _reachable(stores[0].flag, b.flag):
-				near = stores
-		else:
-			var dist = _road_dists(b.flag)
-			near = stores.filter(func(s): return dist.has(s.flag))
-			near.sort_custom(func(x, y): return dist[x.flag] < dist[y.flag])
+		for t in b.req:
+			if b.req[t] > 0:
+				var rank = _dist_rank(t, b)
+				if rank >= 0:
+					var none = b.stock.get(t, 0) + b.have.get(t, 0) + b.incoming.get(t, 0) == 0
+					asks.append([rank, 0 if none else 1, id, t])
+	asks.sort_custom(func(x, y): return x[0] < y[0] or (x[0] == y[0] and (x[1] < y[1] or (x[1] == y[1] and x[2] < y[2]))))
+	var nears = {}   # building id -> the stores it can reach, nearest by road first
+	for a in asks:
+		var b = buildings[a[2]]
+		var t: String = a[3]
+		if not nears.has(b.id):
+			var near = []
+			if stores.size() == 1:
+				if _reachable(stores[0].flag, b.flag):
+					near = stores
+			else:
+				var dist_to = _road_dists(b.flag)
+				near = stores.filter(func(s): return dist_to.has(s.flag))
+				near.sort_custom(func(x, y): return dist_to[x.flag] < dist_to[y.flag])
+			nears[b.id] = near
 		# A store keeps goods in until there is room on the road they leave by, so one busy
 		# road never holds up the others; scarce goods still go out in the order asked.
-		for t in b.req.keys():
-			for s in near:
-				var f = flags[s.flag]
-				var r = _first_road(s.flag, b.flag)
-				while b.req[t] > 0 and s.stock.get(t, 0) > held[s.id].get(t, 0) \
-						and f.goods.filter(func(g): return g.road == r and g.has("hq")).size() < HQ_QUEUE:
-					s.stock[t] -= 1
-					_assign(b, t)
-					_spawn_good(t, b.id, s.flag, true)
-			if b.req[t] > 0:
-				for s in near:
-					if s.stock.get(t, 0) > held[s.id].get(t, 0):
-						held[s.id][t] = held[s.id].get(t, 0) + b.req[t]
-						break
+		for s in nears[b.id]:
+			var f = flags[s.flag]
+			var r = _first_road(s.flag, b.flag)
+			while b.req[t] > 0 and s.stock.get(t, 0) > held[s.id].get(t, 0) \
+					and f.goods.filter(func(g): return g.road == r and g.has("hq")).size() < HQ_QUEUE:
+				s.stock[t] -= 1
+				_assign(b, t)
+				_spawn_good(t, b.id, s.flag, true)
+		if b.req[t] > 0:
+			for s in nears[b.id]:
+				if s.stock.get(t, 0) > held[s.id].get(t, 0):
+					held[s.id][t] = held[s.id].get(t, 0) + b.req[t]
+					break
 
 
 # The HQ and every finished storehouse: where spare goods are kept and sent out from.
@@ -2938,29 +3225,127 @@ func _nearest_store(from_flag: Vector2i) -> Dictionary:
 	return best
 
 
-# Where a good should go: first to a building that asked for it and has none at all, the
-# nearest by road (so a far-off building is never starved); failing that, the shortest walk
-# by road, going up to STOCK_DETOUR tiles further for each one fewer it has; otherwise the
-# nearest store (the HQ or a storehouse).
+# Where a good should go: to the kinds of building the player's distribution puts first;
+# among those, first to one that asked for it and has none at all, the nearest by road (so a
+# far-off building is never starved); failing that, the shortest walk by road, going up to
+# STOCK_DETOUR tiles further for each one fewer it has; otherwise the nearest store (the HQ
+# or a storehouse).
 func _pick_consumer(type: String, from_flag: Vector2i) -> Variant:
-	var dist = _road_dists(from_flag)
+	var dist_to = _road_dists(from_flag)
 	var best = null
 	var best_d = INF
 	for id in buildings:
 		var b = buildings[id]
-		if b.hq or b.req.get(type, 0) <= 0 or not dist.has(b.flag):
+		if b.hq or b.req.get(type, 0) <= 0 or not dist_to.has(b.flag):
+			continue
+		var rank = _dist_rank(type, b)
+		if rank < 0:   # the player turned this kind of building off for this good
 			continue
 		var have = b.stock.get(type, 0) + b.incoming.get(type, 0)
-		var d = dist[b.flag] + (have * STOCK_DETOUR + 100000 if have > 0 else 0)
+		var d = rank * 10000000.0 + dist_to[b.flag] + (have * STOCK_DETOUR + 100000 if have > 0 else 0)
 		if d < best_d:
 			best = b
 			best_d = d
 	if best != null:
 		return best
 	for s in _stores():
-		if dist.has(s.flag) and (best == null or dist[s.flag] < dist[best.flag]):
+		if dist_to.has(s.flag) and (best == null or dist_to[s.flag] < dist_to[best.flag]):
 			best = s
 	return best
+
+
+# ---------------------------------------------------------------- distribution
+
+# Who wants each good: "build" for building sites, then each kind of building that uses it
+# (workshops' inputs and the workers who eat). Only goods more than one kind wants.
+func _dist_consumers() -> Dictionary:
+	var who = {}
+	for t in COSTS:
+		for g in COSTS[t]:
+			who[g] = ["build"]
+	for t in BUILDING_TYPES:
+		var wants = []
+		if RECIPES.has(t):
+			wants.append_array(RECIPES[t]["in"].keys())
+			wants.append_array(RECIPES[t].get("any", []))
+		if t in EATERS:
+			wants.append_array(FOODS)
+		for g in wants:
+			if not who.has(g):
+				who[g] = []
+			if not t in who[g]:
+				who[g].append(t)
+	var out = {}
+	for g in GOODS:   # in the stock bar's order
+		if who.get(g, []).size() >= 2:
+			out[g] = who[g]
+	return out
+
+
+# Sets the distribution from a save (or the defaults), keeping only consumers that still
+# exist and adding any new ones at the end, turned on.
+func _dist_setup(saved: Dictionary) -> void:
+	dist_order = {}
+	var who = _dist_consumers()
+	for g in who:
+		var order = []
+		for k in DIST_DEFAULT.get(g, []):
+			if k in who[g]:
+				order.append([k, true])
+		for k in who[g]:
+			if not order.any(func(e): return e[0] == k):
+				order.append([k, true])
+		if saved.has(g):
+			var kept = []
+			for e in saved[g]:
+				if e is Array and e.size() == 2 and e[0] in who[g] and not kept.any(func(x): return x[0] == e[0]):
+					kept.append([e[0], bool(e[1])])
+			for e in order:
+				if not kept.any(func(x): return x[0] == e[0]):
+					kept.append(e)
+			order = kept
+		dist_order[g] = order
+
+
+# Where a building stands in the queue for a good: 0 is served first, -1 means none is sent.
+func _dist_rank(good: String, b: Dictionary) -> int:
+	if not dist_order.has(good):
+		return 0
+	var key = b.type if b.built else "build"
+	var order: Array = dist_order[good]
+	for i in order.size():
+		if order[i][0] == key:
+			return i if order[i][1] else -1
+	return order.size()
+
+
+# Moves a consumer one place up the queue for a good.
+func _dist_raise(good: String, key: String) -> void:
+	var order: Array = dist_order[good]
+	if order[0][0] == key:
+		_toast("%s: %s first already" % [good.capitalize(), _dist_name(key).to_lower()])
+		return
+	for i in range(1, order.size()):
+		if order[i][0] == key:
+			var e = order[i]
+			order[i] = order[i - 1]
+			order[i - 1] = e
+			_toast("%s: %s before %s" % [good.capitalize(), _dist_name(key).to_lower(), _dist_name(order[i][0]).to_lower()])
+			break
+	_dist_refresh()
+
+
+# Turns sending a good to a kind of building on or off.
+func _dist_toggle(good: String, key: String) -> void:
+	for e in dist_order[good]:
+		if e[0] == key:
+			e[1] = not e[1]
+			_toast(("%s: sending to %s again" if e[1] else "%s: none sent to %s") % [good.capitalize(), _dist_name(key).to_lower()])
+	_dist_refresh()
+
+
+func _dist_name(key: String) -> String:
+	return "Builders" if key == "build" else TITLES[key]
 
 
 func _flush_outputs() -> void:
@@ -3867,7 +4252,7 @@ func _update_goal() -> void:
 	if have >= g[2]:
 		_complete_goal(g)
 		return
-	goal_panel.visible = not build_panel.visible and not demo
+	goal_panel.visible = not build_panel.visible and not dist_panel.visible and not demo
 	if king_goal != goal_idx and not demo and fixed_seed < 0:   # the King announces each new goal once
 		king_goal = goal_idx
 		_save_settings()
@@ -3928,7 +4313,7 @@ func _save_data() -> Dictionary:
 		"water": water, "wastes": wastes, "occ": occ, "trees": trees, "rocks": rocks,
 		"ores": ores, "fields": fields, "produced": produced, "saplings": saplings,
 		"flags": flags, "roads": roads, "buildings": buildings, "next_id": next_id,
-		"hq_id": hq_id, "cam": cam.position, "zoom": cam.zoom, "goal": goal_idx,
+		"hq_id": hq_id, "cam": cam.position, "zoom": cam.zoom, "goal": goal_idx, "dist": dist_order,
 	}
 
 
@@ -3973,6 +4358,8 @@ func _apply_save(d: Dictionary) -> void:
 	next_id = d.next_id
 	hq_id = d.hq_id
 	goal_idx = d.get("goal", 0)
+	_dist_setup(d.get("dist", {}))   # saves from before distribution get the defaults
+	_dist_refresh()
 	for id in buildings:   # saves from before yards: claim what room there is
 		if not buildings[id].has("yard"):
 			_take_yard(buildings[id])
