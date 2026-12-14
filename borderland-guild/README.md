@@ -28,7 +28,11 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
    The star button opens a demo town with every building up and working (tap it twice). Nothing
    there is saved; tap the star again to go back to your own game.
 11. The board at the top left shows your current goal. Reach it and its reward is added to the HQ;
-   18 goals take you through every production chain.
+   19 goals take you through every production chain.
+12. Build a **Market** and a merchant with a pack mule calls every few minutes, walking in from the
+   edge of the map. Tap him (or the market) for his two or three deals: goods you have plenty of for
+   goods you are short of. The price comes out of your stores (the HQ first), what you buy goes into
+   the HQ, and he moves on after one deal or when he tires of waiting.
 
 ## Production chains
 - Wood: woodcutter → sawmill (planks), forester replants
@@ -37,6 +41,8 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
 - Stone: quarry, fed with bread or rations
 - Land: watchtower (planks and stone) claims the land around it
 - Storage: storehouse (planks and stone) keeps spare goods out where they are made and needed
+- Trade: market (planks and stone): a visiting merchant swaps spare goods for scarce ones, at a
+  fair price a little in his favour (tools and iron are worth more than logs and planks)
 - Metal: coal mine and iron mine on the rocky wastes (fed with bread or rations) → smelter (iron) → toolmaker (tools, with a plank)
 
 Goods go straight to the building that needs them: one that has none comes first, otherwise
@@ -62,8 +68,6 @@ that has one. The bar at the top shows the total in all stores.
   that doesn't depend on forests.
 - **Brewery → inn**: wheat and water make beer; an inn serves bread and beer to grow the
   population, giving more carriers and workers.
-- **Trader**: a merchant visits now and then and swaps goods you have spare (or coins and
-  pearls) for goods you're short of.
 - **Guild Hall**: a grand final building that needs stone (or granite), planks, iron, cloth and
   coins. It ties the chains together as the end goal, and the King celebrates it.
 - Sheep and weaver (wool and cloth) and the gold mine and mint (coins) come with the
@@ -106,8 +110,8 @@ nowhere else. They sit in different corners and edges from the rocky wastes.
 
 ## Automated playtest
 Builds every production chain on a generated map by tapping the buttons and the map, runs the
-economy, checks that every good gets made and that removals leave roads, flags and goods
-consistent, and saves screenshots (to `$SHOT_DIR`, or Godot's `user://` folder):
+economy, checks that every good gets made, trades with a merchant at a market, checks that
+removals leave roads, flags and goods consistent, and saves screenshots (to `$SHOT_DIR`, or Godot's `user://` folder):
 
 ```
 SHOT_DIR=/some/folder MAP_SEED=1 godot --resolution 540x960 -s tests/playtest.gd

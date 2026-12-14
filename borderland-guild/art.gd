@@ -3,7 +3,7 @@ extends RefCounted
 # nearest-neighbour filtering. Small sprites are text grids (one character per pixel, "."
 # is transparent); buildings and the ground are painted by functions below.
 
-const SOFT_EDGED = ["hq", "woodcutter", "farm", "forester", "fisher", "hunter", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "well", "quarry", "smokehouse", "watchtower", "bakery", "smelter", "toolmaker", "mill"]   # drawn with shaded edges instead of black outlines
+const SOFT_EDGED = ["hq", "woodcutter", "farm", "forester", "fisher", "hunter", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "well", "quarry", "smokehouse", "watchtower", "bakery", "smelter", "toolmaker", "mill", "marketplace"]   # drawn with shaded edges instead of black outlines
 const PAL = {
 	"k": Color("2a1d1a"),  # outline
 	"x": Color("2b2b3a"),  # dark opening
@@ -488,14 +488,30 @@ func build() -> void:
 	_add("toolmaker", _toolmaker())
 	_add("scaffold", _scaffold())
 	_add("storehouse", _storehouse())
+	_add("marketplace", _marketplace())
+	var bubble = grid([   # over the merchant's head while he is at the market: a gold coin
+		".iiiiiiiii.",
+		"iiiiyyyiiii",
+		"iiiyZZyYiii",
+		"iiiyZyyYiii",
+		"iiiyyyyYiii",
+		"iiiiYYYiiii",
+		".iiiiiiiii.",
+		"..iii......",
+		"..i........",
+	])
+	soft_outline(bubble)
+	_add("trade_bubble", bubble)
+	for f in 3:   # the merchant and his mule: two walking frames and one standing
+		_add("merchant%d" % f, _merchant(f))
 	# Buildings stand square on the ground with grass at their feet.
-	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower"]:
+	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower", "marketplace"]:
 		_ground_building(imgs[n], n in SOFT_EDGED)
 		tex[n] = ImageTexture.create_from_image(imgs[n])
 		tex[n] = ImageTexture.create_from_image(imgs[n])
 	# The grass tufts at every building's foot in the meadow's own greens, not the brighter leaf
 	# greens, so they blend into the ground around them.
-	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower", "coalmine", "ironmine", "scaffold", "storehouse"]:
+	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower", "coalmine", "ironmine", "scaffold", "storehouse", "marketplace"]:
 		if imgs.has(n):
 			_meadow_tufts(imgs[n])
 			tex[n] = ImageTexture.create_from_image(imgs[n])
@@ -1962,6 +1978,165 @@ func _storehouse() -> Image:
 			px(img, x - 1, 26, "l")
 			px(img, x + 1, 27, "G")
 			px(img, x + 1, 26, "L")
+	return img
+
+
+# The market: an open stall under a striped awning, goods laid out on a counter draped in
+# a teal cloth, a pennant on top and a barrel and sacks beside it.
+func _marketplace() -> Image:
+	var img = Image.create(32, 27, false, Image.FORMAT_RGBA8)
+	# The back of the stall, in the awning's shade, with a shelf of pots and jars.
+	for y in range(12, 19):
+		for x in range(5, 25):
+			img.set_pixel(x, y, _shade(PAL["T"]) if y < 14 else PAL["T"])
+	fill(img, 5, 15, 24, 15, "w")   # the shelf
+	for q in [[7, "B", "O"], [10, "j", "J"], [13, "B", "O"], [19, "S", "m"], [22, "j", "J"]]:
+		fill(img, q[0], 13, q[0] + 1, 14, q[1])
+		px(img, q[0], 13, q[2])
+	fill(img, 16, 12, 17, 14, "i")   # a hanging string of garlic
+	px(img, 17, 14, "I")
+	# Posts, lit on the left.
+	for x0 in [3, 25]:
+		fill(img, x0, 10, x0, 25, "W")
+		fill(img, x0 + 1, 10, x0 + 1, 25, "w")
+	# The counter: a plank top and a teal cloth hanging over the front, fringed in gold.
+	fill(img, 4, 18, 25, 18, "p")
+	fill(img, 4, 19, 25, 19, "P")
+	for y in range(20, 25):
+		for x in range(5, 25):
+			var ch = "e" if (x / 3) % 2 == 0 else "E"
+			if y == 24:
+				ch = "y" if x % 2 == 0 else "t"
+			px(img, x, y, ch)
+	fill(img, 5, 20, 24, 20, "t")   # under the lip of the counter
+	fill(img, 5, 25, 24, 25, "w")
+	# Goods on the counter: a basket of apples, loaves, a fish and a sack of grain.
+	fill(img, 6, 16, 9, 17, "Y")
+	fill(img, 6, 17, 9, 17, "z")
+	for q in [[6, 15], [8, 15], [7, 15], [9, 16], [7, 16]]:
+		px(img, q[0], q[1], "f")
+	px(img, 6, 15, "R")
+	fill(img, 11, 16, 13, 17, "B")
+	fill(img, 11, 16, 12, 16, "O")
+	fill(img, 14, 17, 16, 17, "N")
+	fill(img, 14, 16, 15, 16, "O")
+	fill(img, 17, 16, 20, 17, "U")
+	fill(img, 17, 17, 20, 17, "u")
+	px(img, 21, 16, "U")
+	px(img, 21, 17, "u")
+	px(img, 18, 16, "k")
+	fill(img, 22, 15, 24, 17, "i")
+	fill(img, 24, 16, 24, 17, "I")
+	px(img, 23, 14, "I")
+	# The awning: red and cream stripes sloping out over the posts, scalloped along its edge.
+	for y in range(4, 11):
+		var x0 = 6 - (y - 4) * 5 / 6
+		var x1 = 29 - x0
+		for x in range(x0, x1 + 1):
+			var red = ((x - 1) / 3) % 2 == 0
+			var ch = ("R" if y < 6 else "f") if red else ("i" if y < 8 else "I")
+			if y == 4:
+				ch = "F" if red else "I"
+			px(img, x, y, ch)
+	for x in range(1, 29):   # the scallops: each stripe ends in a rounded flap
+		var red = ((x - 1) / 3) % 2 == 0
+		px(img, x, 11, "F" if red else "I")
+		if (x - 1) % 3 == 1:
+			px(img, x, 12, "F" if red else "I")
+	fill(img, 6, 3, 23, 3, "w")   # the ridge pole
+	# A gold pennant on a pole above the ridge.
+	fill(img, 14, 0, 14, 2, "w")
+	fill(img, 15, 0, 17, 0, "y")
+	px(img, 15, 1, "y")
+	px(img, 16, 1, "Y")
+	# A barrel beside the stall, and a sack leaning on it.
+	fill(img, 27, 19, 30, 24, "W")
+	fill(img, 29, 19, 30, 24, "w")
+	fill(img, 27, 20, 30, 20, "M")
+	fill(img, 27, 23, 30, 23, "M")
+	fill(img, 27, 18, 30, 18, "p")
+	fill(img, 0, 21, 2, 24, "i")
+	fill(img, 2, 22, 2, 24, "I")
+	px(img, 1, 20, "I")
+	soft_outline(img)
+	return img
+
+
+# The travelling merchant leading his pack mule, facing right. In a broad hat and a plum
+# cloak, with a staff; the mule carries bundles and a striped blanket. `frame` 0 and 1 walk,
+# 2 stands.
+const MERCHANT_PAL = {
+	"a": Color("4e3424"), "b": Color("6f4d32"),   # hat, shade and lit
+	"c": Color("f0c39a"), "d": Color("d9a27a"),   # skin
+	"e": Color("2a1d1a"),                         # eye
+	"f": Color("e6e1d3"),                         # beard
+	"g": Color("7a3c6e"), "h": Color("9c5490"), "i": Color("552a4e"),   # plum cloak
+	"j": Color("c99a2e"),                         # gold clasp and belt
+	"k": Color("3d2818"),                         # boots
+	"l": Color("9c6a3c"),                         # staff
+	"m": Color("8a7a6a"), "M": Color("a89886"), "o": Color("66584c"),   # the mule's grey-brown coat
+	"p": Color("d8cbb8"),                         # muzzle and belly
+	"q": Color("2e2620"),                         # hooves, mane and eye
+	"r": Color("efe6d2"), "s": Color("cfc3a6"),   # bundles
+	"t": Color("b8433a"), "T": Color("d9654f"),   # red blanket
+	"u": Color("2f7d73"),                         # teal stripe
+	"v": Color("8a5c35"),                         # rope and tack
+}
+const MULE_BODY = [
+	"..............o.o..",
+	"..............M.M..",
+	".......rrs....MoM..",
+	"....rrrrrsrr..MMm..",
+	"...rrrrrrsssvMMqmo.",
+	"...vrrsrrssvmmMmmpq",
+	"..tTTTTTTTtmmmmmmpp",
+	".qtuuuuuuutmmmmo...",
+	".qtTTTTTTTtmmmo....",
+	"..qmmmmmmmmmmmo....",
+	"...ompppppppmo.....",
+]
+const MULE_LEGS = [
+	["....mo.....mo......", "...mo.....o.m......", "...q.......q.q....."],
+	[".....mo...mo.......", ".....mo...mo.......", ".....qq...qq......."],
+	["....mo.....mo......", "....mo.....mo......", "....qq.....qq......"],
+]
+const MERCHANT_BODY = [
+	"...aaa....",
+	"..abbba...",
+	".aaaaaaa..",
+	"...ccec...",
+	"...cccd...",
+	"..lfffd...",
+	"..lhgjgg..",
+	".lhhgggi..",
+	".lcggggi..",
+	".lhggggi..",
+	".lhjjjgi..",
+	".lhggggi..",
+]
+const MERCHANT_LEGS = [
+	[".l.gi.gi..", ".l.k...k..", ".l........"],
+	[".l..ggi...", ".l..kk....", ".l........"],
+	[".l..gi.i..", ".l..k..k..", ".l........"],
+]
+
+
+func _merchant(frame: int) -> Image:
+	var mule = MULE_BODY + MULE_LEGS[frame]
+	var man = MERCHANT_BODY + MERCHANT_LEGS[frame]
+	var img = Image.create(32, 18, false, Image.FORMAT_RGBA8)
+	var put = func(rows: Array, ox: int, oy: int) -> void:
+		for y in rows.size():
+			for x in rows[y].length():
+				var ch = rows[y][x]
+				if ch != ".":
+					img.set_pixel(ox + x + 1, oy + y + 1, MERCHANT_PAL[ch])
+	put.call(mule, 0, 1)
+	put.call(man, 20, 1)
+	soft_outline(img)
+	# The lead rope from his hand back to the mule's halter.
+	img.set_pixel(20, 8, MERCHANT_PAL["v"])
+	img.set_pixel(21, 9, MERCHANT_PAL["v"])
 	return img
 
 

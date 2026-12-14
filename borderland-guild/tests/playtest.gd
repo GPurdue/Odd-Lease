@@ -594,6 +594,10 @@ func _run() -> void:
 	game._clamp_cam()
 	await shot("05_forest")
 
+	# 6b. Trading: a market, a merchant made to call at once (a test hook), and a deal taken
+	#     by tapping him and then a Trade button on the card.
+	await trade_with_merchant(hq)
+
 	# 7. Removing things: two taps each. A building (its flag stays), a road, a flag with its
 	#    building, a flag between two roads (they join up), and the HQ (refused). Then the economy keeps running without errors.
 	await tap_button("remove")
@@ -640,6 +644,63 @@ func _run() -> void:
 	print("t=385s ", status())
 	await shot("06_after_removal")
 	finish()
+
+
+# Builds a market by the HQ, makes a merchant call, opens his deals by tapping him, takes the
+# first one the stores can pay for, and checks the goods moved and the merchant left.
+func trade_with_merchant(hq: Dictionary) -> void:
+	await place_joined("marketplace", hq.pos + Vector2i(-2, -4), 6, func(q): return clear_of_farm(q))
+	var market = building("marketplace")
+	var waited = 0
+	while not market.is_empty() and not market.built and waited < 240:
+		await wait_game(5.0)
+		waited += 5
+	check(market.get("built", false), "the market is finished (%ds)" % waited)
+	if not market.get("built", false):
+		return
+	game._merchant_arrive(true)
+	var m = game.merchant
+	check(m.state == "here" and m.market == market.id and m.offers.size() >= 2 and m.offers.size() <= 3,
+		"a merchant calls at the market with 2 or 3 deals (%s)" % [m.offers])
+	if m.offers.is_empty():
+		return
+	# Freeze the economy, so only the deal moves goods in and out of the stores.
+	var speed = Engine.time_scale
+	Engine.time_scale = 0.0
+	await tap_button("road")
+	game.cam.position = game._merchant_foot()
+	game._clamp_cam()
+	await process_frame
+	await tap_at(game._world_to_screen(game._merchant_foot() + Vector2(0, -14)))
+	await process_frame
+	check(game.sel_building == market.id and game.info_panel.visible and game.info_deals.visible
+		and game.info_deals.get_child_count() == m.offers.size(), "tapping the merchant opens the market's card with his deals")
+	await shot("06a_merchant_deals")
+	var pick = -1
+	for i in m.offers.size():
+		if pick < 0 and game._store_total(m.offers[i].pay) >= m.offers[i].n:
+			pick = i
+	check(pick >= 0, "the stores can pay for one of the deals")
+	if pick >= 0:
+		var d = m.offers[pick]
+		var before = game._store_totals()
+		var hq_buy: int = hq.stock.get(d.buy, 0)
+		var btn: Button = game.info_deals.get_child(pick).get_child(game.info_deals.get_child(pick).get_child_count() - 1)
+		await tap_at(btn.get_global_rect().get_center())
+		var after = game._store_totals()
+		check(after.get(d.pay, 0) == before.get(d.pay, 0) - d.n and after.get(d.buy, 0) == before.get(d.buy, 0) + d.m,
+			"the deal took %d %s from the stores and gave %d %s (%d->%d, %d->%d)" % [d.n, d.pay, d.m, d.buy,
+			before.get(d.pay, 0), after.get(d.pay, 0), before.get(d.buy, 0), after.get(d.buy, 0)])
+		check(hq.stock.get(d.buy, 0) == hq_buy + d.m, "the goods bought went into the HQ")
+		check(game.trades == 1 and m.state == "leaving" and m.offers.is_empty() and not game.info_deals.visible,
+			"the merchant moves on after one deal (%s)" % m.state)
+		var saved = bytes_to_var(var_to_bytes(game._save_data()))
+		check(saved.merchant == m and saved.trades == 1, "the merchant and the trade count are saved")
+	await shot("06b_after_trade")
+	game.sel_building = -1
+	Engine.time_scale = speed
+	await wait_game(30.0)
+	check(m.state in ["leaving", "away"] and m.offers.is_empty(), "the merchant walks off (%s)" % m.state)
 
 
 # Looks at the area around `center`, finds a site there joined to the roads, taps the
