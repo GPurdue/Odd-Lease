@@ -2,7 +2,8 @@
 
 An original Settlers-style economy game made in Godot 4.3, for phones, desktop and the web.
 Place buildings, link their flags with roads, and carriers pass goods hand to hand along the
-network: logs become planks, wheat becomes flour and bread, fish and meat become rations, the
+network: logs become planks, wheat becomes flour and bread, pigs raised on wheat and water go to
+the butcher for meat, fish and meat become rations, the
 quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for the smelter and toolmaker. All the pixel art is drawn in code, and every sound is synthesised by a script.
 
 ![The game running on a phone](screenshots/playtest.png)
@@ -17,7 +18,7 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
 6. You start with the land within 8 tiles of the HQ; beyond it the map is dark. Build a **Watchtower**
    inside your land and the land within 6 tiles of it becomes yours. You can only build, and your
    workers only gather, on your own land. Removing a watchtower gives its land back.
-   Large buildings (sawmill, farm, mill, bakery, smokehouse, smelter, toolmaker, storehouse) also need the
+   Large buildings (sawmill, farm, mill, bakery, pig farm, smokehouse, smelter, toolmaker, storehouse) also need the
    tiles either side and the one behind clear; if anything is in the way those tiles flash red.
 7. Tap a building to see the area it works. **Remove** takes away buildings, flags and roads (tap twice).
    Tap the HQ (or a storehouse) and then **Distribution** to choose where shared goods go first:
@@ -30,7 +31,7 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
    The star button opens a demo town with every building up and working (tap it twice). Nothing
    there is saved; tap the star again to go back to your own game.
 11. The board at the top left shows your current goal. Reach it and its reward is added to the HQ;
-   19 goals take you through every production chain.
+   21 goals take you through every production chain.
 12. Build a **Market** and a merchant with a pack mule calls every few minutes, walking in from the
    edge of the map. Tap him (or the market) for his two or three deals: goods you have plenty of for
    goods you are short of. The price comes out of your stores (the HQ first), what you buy goes into
@@ -40,6 +41,8 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
 - Wood: woodcutter → sawmill (planks), forester replants
 - Bread: farm (wheat) → mill (flour) + well (water) → bakery
 - Food: fisher (near ponds) and hunter (in forests) → smokehouse (rations)
+- Meat: pig farm (wheat and water; its pigs root about in the pen) → butcher (two meat from each pig),
+  a steady supply of meat for the smokehouse that doesn't depend on forests
 - Stone: quarry, fed with bread or rations
 - Land: watchtower (planks and stone) claims the land around it
 - Storage: storehouse (planks and stone) keeps spare goods out where they are made and needed
@@ -68,8 +71,6 @@ that has one. The bar at the top shows the total in all stores.
   over time, idle or short buildings) and achievements to chase, such as "never ran out of bread".
 
 ### New production chains
-- **Pig farm → butcher**: wheat and water raise pigs; the butcher makes meat, a steady supply
-  that doesn't depend on forests.
 - **Brewery → inn**: wheat and water make beer; an inn serves bread and beer to grow the
   population, giving more carriers and workers.
 - **Guild Hall**: a grand final building that needs stone (or granite), planks, iron, cloth and
