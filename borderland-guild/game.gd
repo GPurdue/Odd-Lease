@@ -3207,8 +3207,8 @@ func _dispatch_from_hq() -> void:
 	var held = {}   # store id -> goods kept back for earlier buildings whose road is busy
 	for s in stores:
 		held[s.id] = {}
-	# Every open request: the kinds of building the player puts first come first, then a
-	# building with none in hand, then the order they were built. One turned off gets none.
+	# Every open request: a building with none in hand first (so no kind is starved), then
+	# the kinds the player puts first, then the order they were built. One turned off gets none.
 	var asks = []
 	for id in buildings:
 		var b = buildings[id]
@@ -3221,7 +3221,7 @@ func _dispatch_from_hq() -> void:
 					# Building sites go in the order they were placed, so scarce stone finishes
 					# one before starting the next rather than being spread over them all.
 					var none = not b.built or b.stock.get(t, 0) + b.incoming.get(t, 0) == 0
-					asks.append([rank, 0 if none else 1, id, t])
+					asks.append([0 if none else 1, rank, id, t])
 	asks.sort_custom(func(x, y): return x[0] < y[0] or (x[0] == y[0] and (x[1] < y[1] or (x[1] == y[1] and x[2] < y[2]))))
 	var nears = {}   # building id -> the stores it can reach, nearest by road first
 	for a in asks:
@@ -3293,11 +3293,10 @@ func _nearest_store(from_flag: Vector2i) -> Dictionary:
 	return best
 
 
-# Where a good should go: to the kinds of building the player's distribution puts first;
-# among those, first to one that asked for it and has none at all, the nearest by road (so a
-# far-off building is never starved); failing that, the shortest walk by road, going up to
-# STOCK_DETOUR tiles further for each one fewer it has; otherwise the nearest store (the HQ
-# or a storehouse).
+# Where a good should go: first to a building that asked for it and has none at all, then to
+# one that has some; within each, the kinds the player's distribution puts first, then the
+# nearest by road (going up to STOCK_DETOUR tiles further for each one fewer it has);
+# otherwise the nearest store (the HQ or a storehouse).
 func _pick_consumer(type: String, from_flag: Vector2i) -> Variant:
 	var dist_to = _road_dists(from_flag)
 	var best = null
@@ -3310,7 +3309,9 @@ func _pick_consumer(type: String, from_flag: Vector2i) -> Variant:
 		if rank < 0:   # the player turned this kind of building off for this good
 			continue
 		var have = b.stock.get(type, 0) + b.incoming.get(type, 0)
-		var d = rank * 10000000.0 + dist_to[b.flag] + (have * STOCK_DETOUR + 100000 if have > 0 else 0)
+		# One with none in hand comes first whatever its rank, so no kind is starved; among
+		# equals the player's order decides, then the walk.
+		var d = (100000000.0 if have > 0 else 0.0) + rank * 1000000.0 + dist_to[b.flag] + have * STOCK_DETOUR
 		if d < best_d:
 			best = b
 			best_d = d

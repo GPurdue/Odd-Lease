@@ -91,6 +91,14 @@ func tap_button(key: String) -> void:
 	await tap_at(btn.get_global_rect().get_center())
 
 
+# Taps a button on the distribution screen, scrolled into view first as a player would.
+func tap_dist(btn: Control) -> void:
+	game.dist_scroll.ensure_control_visible(btn)
+	await process_frame
+	await process_frame
+	await tap_at(btn.get_global_rect().get_center())
+
+
 func tap_node(p: Vector2i) -> void:
 	var sp = game._world_to_screen(game._node_pos(p))
 	if game._over_ui(sp) or not Rect2(Vector2.ZERO, game._view_size()).has_point(sp):
@@ -623,14 +631,18 @@ func _run() -> void:
 		for i in 3:
 			var at = game.dist_order.bread.map(func(e): return e[0]).find("ironmine")
 			if at > 0:
-				await tap_at(game.dist_cells.bread[at][0].get_global_rect().get_center())
+				await tap_dist(game.dist_cells.bread[at][0])
 		check(game.dist_order.bread[0][0] == "ironmine" and game.dist_cells.bread.size() == 3,
 			"tapping the iron mine moves it to the front for bread (%s)" % [game.dist_order.bread])
 		await shot("06b_distribution")
-		# All three want bread: new bread goes to the iron mine, wherever it is.
+		# All three want bread and have none: new bread goes to the iron mine, wherever it is.
 		var saved_req = eaters.map(func(b): return b.req.get("bread", 0))
+		var saved_stock = eaters.map(func(b): return b.stock.get("bread", 0))
+		var saved_in = eaters.map(func(b): return b.incoming.get("bread", 0))
 		for b in eaters:
 			b.req.bread = maxi(b.req.get("bread", 0), 1)
+			b.stock.bread = 0
+			b.incoming.bread = 0
 		var dest = game._pick_consumer("bread", hq_flag)
 		check(dest != null and dest.get("type") == "ironmine", "new bread goes to the iron mine first (to %s)" % (dest.get("type") if dest else "nowhere"))
 		# Stores send their last loaf to the iron mine too (or keep it for it while its road is busy).
@@ -639,27 +651,33 @@ func _run() -> void:
 		for st in stores:
 			st.stock.bread = 0
 		hq.stock.bread = 1
-		var before = eaters.map(func(b): return b.incoming.get("bread", 0))
 		game._dispatch_from_hq()
 		var sent = 1 - hq.stock.bread
-		check(eaters[0].incoming.get("bread", 0) == before[0] and eaters[1].incoming.get("bread", 0) == before[1]
-			and (eaters[2].incoming.get("bread", 0) == before[2] + sent),
+		check(eaters[0].incoming.bread == 0 and eaters[1].incoming.bread == 0 and eaters[2].incoming.bread == sent,
 			"the HQ sends bread to the iron mine before the quarry and coal mine (sent %d)" % sent)
 		for i in stores.size():
 			stores[i].stock.bread = held_bread[i] - (sent if stores[i].hq else 0)
 		for i in 3:
 			eaters[i].req.bread = saved_req[i]
+			eaters[i].stock.bread = saved_stock[i]
+			eaters[i].incoming.bread += saved_in[i]   # plus any just sent
 		# Turned off: none goes to the iron mine; the quarry is next.
-		await tap_at(game.dist_cells.bread[0][1].get_global_rect().get_center())
+		await tap_dist(game.dist_cells.bread[0][1])
 		check(game.dist_order.bread[0] == ["ironmine", false], "the On button turns the iron mine off for bread")
+		saved_stock = eaters.map(func(b): return b.stock.get("bread", 0))
+		saved_in = eaters.map(func(b): return b.incoming.get("bread", 0))
 		for b in eaters:
 			b.req.bread = maxi(b.req.get("bread", 0), 1)
+			b.stock.bread = 0
+			b.incoming.bread = 0
 		dest = game._pick_consumer("bread", hq_flag)
 		check(dest != null and dest.get("type") == "quarry", "with the iron mine off, bread goes to the quarry (to %s)" % (dest.get("type") if dest else "nowhere"))
 		for i in 3:
 			eaters[i].req.bread = saved_req[i]
+			eaters[i].stock.bread = saved_stock[i]
+			eaters[i].incoming.bread = saved_in[i]
 		await shot("06c_distribution_off")
-		await tap_at(game.dist_cells.bread[0][1].get_global_rect().get_center())
+		await tap_dist(game.dist_cells.bread[0][1])
 		# Saved and loaded: the order and the off switches come back; an old save gets the defaults.
 		game._dist_toggle("log", "smokehouse")
 		var want = str(game.dist_order)

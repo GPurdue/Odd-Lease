@@ -50,12 +50,13 @@ quarry digs stone, and miners in the dry rocky wastes dig coal and iron ore for 
   fair price a little in his favour (tools and iron are worth more than logs and planks)
 - Metal: coal mine and iron mine on the rocky wastes (fed with bread or rations) → smelter (iron) → toolmaker (tools, with a plank)
 
-Goods go straight to the building that needs them. When several kinds of building want the
-same good (logs, planks, bread and rations), the distribution settings decide which kind is
-served first; by default building sites come first for logs and planks, the quarry first for
-bread and the mines first for rations. Among buildings of one kind, one that has none comes
-first, otherwise the shortest walk by road, though a building with fewer in hand can win from a
-little further away. Workshops hold up to 4 of each input. Goods nobody needs go to the nearest store by road
+Goods go straight to the building that needs them. A building that has none comes first, so
+no kind of building is starved. When several kinds want the same good (logs, planks, wheat,
+water, bread and rations), the distribution settings decide which kind is served first among
+equals; by default building sites come first for logs and planks, the mill and bakery before
+the pig farm, the quarry first for bread and the mines first for rations. Building sites are
+supplied in the order they were placed. Then the shortest walk by road wins, though a building
+with fewer in hand can win from a little further away. Workshops hold up to 4 of each input. Goods nobody needs go to the nearest store by road
 (the HQ or a storehouse), and a building that asks for a good gets it from the nearest store
 that has one. The bar at the top shows the total in all stores.
 
