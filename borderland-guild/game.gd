@@ -3218,7 +3218,9 @@ func _dispatch_from_hq() -> void:
 			if b.req[t] > 0:
 				var rank = _dist_rank(t, b)
 				if rank >= 0:
-					var none = b.stock.get(t, 0) + b.have.get(t, 0) + b.incoming.get(t, 0) == 0
+					# Building sites go in the order they were placed, so scarce stone finishes
+					# one before starting the next rather than being spread over them all.
+					var none = not b.built or b.stock.get(t, 0) + b.incoming.get(t, 0) == 0
 					asks.append([rank, 0 if none else 1, id, t])
 	asks.sort_custom(func(x, y): return x[0] < y[0] or (x[0] == y[0] and (x[1] < y[1] or (x[1] == y[1] and x[2] < y[2]))))
 	var nears = {}   # building id -> the stores it can reach, nearest by road first
