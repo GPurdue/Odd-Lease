@@ -3,7 +3,7 @@ extends RefCounted
 # nearest-neighbour filtering. Small sprites are text grids (one character per pixel, "."
 # is transparent); buildings and the ground are painted by functions below.
 
-const SOFT_EDGED = ["hq", "woodcutter", "farm", "forester", "fisher", "hunter", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "well", "quarry", "smokehouse", "watchtower", "bakery", "smelter", "toolmaker", "mill"]   # drawn with shaded edges instead of black outlines
+const SOFT_EDGED = ["hq", "woodcutter", "farm", "forester", "fisher", "hunter", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "well", "quarry", "smokehouse", "watchtower", "bakery", "smelter", "toolmaker", "mill", "pigfarm", "butcher"]   # drawn with shaded edges instead of black outlines
 const PAL = {
 	"k": Color("2a1d1a"),  # outline
 	"x": Color("2b2b3a"),  # dark opening
@@ -295,6 +295,34 @@ const MEAT = [
 	"..........",
 ]
 
+# A pig, side on and facing right: pink, with a floppy ear, a snout and a curly tail. Its
+# colours are in PIG_PAL; the walking pigs in the pig farm's pen are the same pig in two
+# steps, and the piglets a smaller one.
+const PIG_PAL = {"Q": Color("e3949a"), "V": Color("f6c3bb"), "X": Color("b8656f"), "+": Color("8e4552")}
+const PIG = [
+	"..........",
+	"......XQ..",
+	"..VVVVVQX.",
+	"X.VVVVVVxQ",
+	".XVVVVVVQX",
+	"..QQQQQQQ.",
+	"..XQ..XQ..",
+	"..........",
+]
+const PEN_PIG = [
+	".....Q.",
+	"..VVVVQ",
+	"X.QVVxX",
+	"..X..X.",
+]
+const PEN_PIG_STEP = "...X..X"   # legs mid-stride
+const PIGLET = [
+	"..VVVQ",
+	"X.QVxX",
+	"..X.X.",
+]
+const PIGLET_STEP = "...X.X"
+
 # A bundle of smoked rations, tied with string.
 const RATIONS = [   # rations: a wicker basket packed with a ham and a fish, tail up
 	"..........",
@@ -416,6 +444,10 @@ func build() -> void:
 		for r in gap:   # outline() closes gaps; open them again
 			g.fill_rect(r, Color(0, 0, 0, 0))
 		_add(name, g)
+	var pig = _pig_grid(PIG)
+	_add("pig_c", _carried(pig))
+	outline(pig)
+	_add("pig", pig)
 	_add("rock_big", _rock(16, 12, 1))
 	_add("rock_small", _rock(11, 8, 2))
 	# More boulders (rock_big1-3), each with a worn-down small version.
@@ -488,14 +520,20 @@ func build() -> void:
 	_add("toolmaker", _toolmaker())
 	_add("scaffold", _scaffold())
 	_add("storehouse", _storehouse())
+	_add("pigfarm", _pigfarm())
+	_add("pigfarm_fence", _pigfarm_fence())
+	_add("butcher", _butcher())
+	for step in 2:   # the pigs in the pen, walking
+		_add("pig_walk%d" % step, _pen_pig(PEN_PIG, "" if step == 0 else PEN_PIG_STEP))
+		_add("piglet_walk%d" % step, _pen_pig(PIGLET, "" if step == 0 else PIGLET_STEP))
 	# Buildings stand square on the ground with grass at their feet.
-	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower"]:
+	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower", "pigfarm", "butcher"]:
 		_ground_building(imgs[n], n in SOFT_EDGED)
 		tex[n] = ImageTexture.create_from_image(imgs[n])
 		tex[n] = ImageTexture.create_from_image(imgs[n])
 	# The grass tufts at every building's foot in the meadow's own greens, not the brighter leaf
 	# greens, so they blend into the ground around them.
-	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower", "coalmine", "ironmine", "scaffold", "storehouse"]:
+	for n in ["hq", "woodcutter", "forester", "sawmill", "sawmill_turn0", "sawmill_turn1", "sawmill_turn2", "sawmill_turn3", "quarry", "well", "farm", "mill", "bakery", "fisher", "hunter", "smokehouse", "smelter", "toolmaker", "watchtower", "coalmine", "ironmine", "scaffold", "storehouse", "pigfarm", "butcher"]:
 		if imgs.has(n):
 			_meadow_tufts(imgs[n])
 			tex[n] = ImageTexture.create_from_image(imgs[n])
@@ -1962,6 +2000,267 @@ func _storehouse() -> Image:
 			px(img, x - 1, 26, "l")
 			px(img, x + 1, 27, "G")
 			px(img, x + 1, 26, "L")
+	return img
+
+
+# A grid drawn with the pig's own pinks (PIG_PAL) as well as the usual palette.
+func _pig_grid(rows: Array) -> Image:
+	var w: int = rows[0].length()
+	var img = Image.create(w, rows.size(), false, Image.FORMAT_RGBA8)
+	for y in rows.size():
+		for x in w:
+			var ch = rows[y][x]
+			if ch != ".":
+				img.set_pixel(x, y, PIG_PAL[ch] if PIG_PAL.has(ch) else PAL[ch])
+	return img
+
+
+# A pig at work in the pen: soft-edged like the goods on the map. `step` swaps in the legs
+# mid-stride.
+func _pen_pig(rows: Array, step: String) -> Image:
+	var r = rows.duplicate()
+	if step != "":
+		r[r.size() - 1] = step
+	var img = Image.create(r[0].length() + 2, r.size() + 2, false, Image.FORMAT_RGBA8)
+	blit(img, _pig_grid(r), 1, 1)
+	soft_outline(img)
+	return img
+
+
+# The pig farm: a timber sty under a clay tiled roof, straw spilling from the loft and a
+# half door with a pig looking out, and beside it a muddy pen behind a rail fence with a
+# trough. The pigs in the pen are drawn by the game; the pen's front rail is a sprite of its
+# own (pigfarm_fence) that goes over them.
+const PEN = Rect2i(23, 19, 10, 8)   # where the pen pigs stand (the middle of their feet), in sprite pixels
+func _pigfarm() -> Image:
+	var img = Image.create(40, 31, false, Image.FORMAT_RGBA8)
+	# The pen's mud: wet and dark at the back, drier and paler towards the front, with
+	# a puddle, hoof-churned ruts and bits of straw.
+	var mud = Color("6b5236")
+	var wet = Color("4e3b28")
+	var dry = Color("8c7253")
+	for y in range(15, 30):
+		for x in range(17, 39):
+			var c = mud.lerp(dry, clampf(float(y - 19) / 10.0, 0.0, 0.7))
+			var h = _hash(x * 3 + 1, y * 7 + 2) % 9
+			if h == 0:
+				c = c.lerp(wet, 0.7)
+			elif h == 1:
+				c = c.lerp(dry, 0.6)
+			img.set_pixel(x, y, c)
+	for q in [[21, 27, 5], [30, 28, 4], [18, 23, 3], [34, 25, 3], [26, 21, 3]]:   # ruts
+		for x in range(q[0], q[0] + q[2]):
+			img.set_pixel(x, q[1], wet)
+	for x in range(30, 36):   # the puddle, the sky in it
+		for y in [18, 19, 20]:
+			if (y == 18 or y == 20) and (x == 30 or x == 35):
+				continue
+			img.set_pixel(x, y, Color("4f6470") if y > 18 else Color("6f8a98"))
+	px(img, 32, 19, "J"); px(img, 33, 18, "J")
+	for q in [[24, 24], [29, 26], [19, 28], [35, 28], [22, 19], [35, 22]]:
+		px(img, q[0], q[1], "z")
+		px(img, q[0] + 1, q[1], "Y")
+	# The back rail and posts of the pen fence, and its far side.
+	for x in range(17, 39):
+		px(img, x, 12, "p")
+		px(img, x, 15, "p")
+		px(img, x, 16, "P")
+	for x in [24, 31, 38]:
+		fill(img, x, 10, x, 17, "W")
+		px(img, x, 10, "p")
+		px(img, x, 17, "w")
+	for y in range(15, 29):
+		px(img, 38, y, "W" if y % 3 else "p")
+	# A trough against the back fence, full of slops.
+	fill(img, 18, 16, 23, 18, "W")
+	fill(img, 18, 18, 23, 18, "w")
+	fill(img, 19, 16, 22, 16, "N")
+	px(img, 20, 16, "Y"); px(img, 22, 16, "z")
+	px(img, 18, 19, "w"); px(img, 23, 19, "w")
+	# The sty: rough stone walls, lit on the left and in shade at the pen end.
+	_stones(img, 3, 16, 16, 29, 0.0)
+	for y in range(16, 30):
+		img.set_pixel(3, y, img.get_pixel(3, y).lerp(PAL["S"], 0.4))
+		for x in [15, 16]:
+			img.set_pixel(x, y, img.get_pixel(x, y).lerp(_shade(img.get_pixel(x, y)), 0.35))
+	for x in range(3, 17):
+		img.set_pixel(x, 16, _shade(img.get_pixel(x, 16)))   # under the eaves
+	# The half door: the top leaf open on the dark, a pig looking out over the bottom one.
+	for y in range(19, 24):
+		for x in range(6, 12):
+			img.set_pixel(x, y, _shade(PAL["T"]))
+	blit(img, _pig_grid(["..XQ..", ".VVVQX", "QVV+VQ", ".QQQQ."]), 6, 20)
+	fill(img, 6, 24, 11, 28, "W")
+	for x in [7, 9, 11]:
+		fill(img, x, 24, x, 28, "w")
+	fill(img, 5, 24, 12, 24, "p")   # the bottom leaf's top rail
+	fill(img, 5, 18, 12, 18, "b")   # lintel and frame
+	fill(img, 5, 19, 5, 28, "W")
+	fill(img, 12, 19, 12, 28, "w")
+	# A sack of feed by the wall.
+	fill(img, 13, 25, 15, 28, "i")
+	fill(img, 15, 26, 15, 28, "I")
+	px(img, 14, 24, "i")
+	px(img, 14, 23, "I")
+	px(img, 13, 26, "z")
+	# Clay tiled roof: courses of tiles, each a little wider, the eave overhanging.
+	for y in range(6, 17):
+		var x0 = 6 - (y - 6) * 5 / 10
+		var x1 = 13 + (y - 6) * 5 / 10
+		for x in range(x0, x1 + 1):
+			var ch = "B"
+			if y == 6:
+				ch = "O"
+			elif y == 16:
+				ch = "N"
+			elif y % 2 == 0:
+				ch = "N" if (x + y) % 4 == 0 else "B"
+			elif (x + y) % 4 == 1:
+				ch = "O"
+			var c = PAL[ch]
+			if x == x0:
+				c = c.lerp(PAL["O"], 0.5)   # the lit edge
+			elif x >= x1 - 1:
+				c = _shade(c).lerp(c, 0.5)
+			img.set_pixel(x, y, c)
+	# The loft hatch in the roof, a bale of straw in it.
+	fill(img, 7, 9, 12, 12, "x")
+	fill(img, 6, 8, 13, 8, "W")
+	fill(img, 6, 9, 6, 12, "W")
+	fill(img, 13, 9, 13, 12, "w")
+	fill(img, 7, 11, 12, 12, "z")
+	fill(img, 7, 11, 12, 11, "Z")
+	px(img, 9, 12, "Y"); px(img, 11, 12, "Y")
+	for q in [[8, 13, "Y"], [10, 13, "Z"], [11, 13, "Y"]]:
+		px(img, q[0], q[1], q[2])
+	# A ridge vent on top.
+	fill(img, 8, 4, 11, 5, "W")
+	fill(img, 7, 3, 12, 3, "N")
+	soft_outline(img, [Rect2i(17, 13, 21, 2), Rect2i(17, 11, 21, 1)])   # see through the rails
+	return img
+
+
+# The pen's front rail and posts, drawn over the pigs.
+func _pigfarm_fence() -> Image:
+	var img = Image.create(40, 31, false, Image.FORMAT_RGBA8)
+	for x in range(17, 39):
+		px(img, x, 26, "p")
+		px(img, x, 27, "P")
+	for x in [17, 24, 31, 38]:
+		fill(img, x, 24, x, 29, "W")
+		px(img, x, 24, "p")
+		px(img, x, 29, "w")
+	soft_outline(img, [Rect2i(18, 23, 20, 3), Rect2i(18, 28, 20, 3)])
+	# Grass growing up round the posts.
+	for x in [24, 31]:
+		px(img, x - 1, 29, "G")
+		px(img, x + 1, 29, "l")
+		px(img, x + 1, 28, "l")
+	return img
+
+
+# The butcher's: a small plastered shop under a red tiled roof, a red and white striped
+# awning over the open counter, hams and a string of sausages hung on hooks, a sign with
+# a pig on it, and a chopping block with a cleaver outside.
+func _butcher() -> Image:
+	var img = Image.create(31, 27, false, Image.FORMAT_RGBA8)
+	# Walls: plaster between timbers, the right-hand bay in shade.
+	fill(img, 3, 12, 23, 25, "i")
+	fill(img, 17, 12, 23, 25, "I")
+	for x in [3, 16, 23]:
+		fill(img, x, 12, x, 25, "w")
+	fill(img, 3, 12, 23, 12, "w")
+	for x in range(3, 24):   # stone footing
+		px(img, x, 25, ["s", "S", "s", "d"][x % 4])
+	# The shop opening: dark inside, hooks on a rail, hams and sausages hanging.
+	for y in range(17, 22):
+		for x in range(5, 15):
+			img.set_pixel(x, y, _shade(PAL["T"]) if y < 19 else PAL["T"])
+	fill(img, 5, 17, 14, 17, "M")
+	for hx in [6, 10]:   # two hams
+		px(img, hx + 1, 18, "M")
+		fill(img, hx, 19, hx + 2, 20, "f")
+		px(img, hx, 19, "R")
+		fill(img, hx + 1, 21, hx + 1, 21, "F")
+		px(img, hx + 2, 20, "F")
+	for sx in [8, 13]:   # sausages in loops
+		px(img, sx, 18, "B")
+		px(img, sx, 19, "N")
+		px(img, sx, 20, "B")
+	# The counter, with a joint on a board.
+	fill(img, 4, 22, 15, 22, "p")
+	fill(img, 4, 23, 15, 24, "W")
+	for x in [6, 10, 14]:
+		fill(img, x, 23, x, 24, "w")
+	blit(img, grid([".ff.SS", "fRff.S", "fffF.."]), 7, 19)
+	# The door, plank by plank.
+	fill(img, 18, 16, 21, 24, "w")
+	for x in [19, 21]:
+		fill(img, x, 16, x, 24, "W")
+	fill(img, 18, 15, 21, 15, "b")
+	px(img, 20, 20, "y")
+	# A red tiled roof.
+	for y in range(3, 12):
+		var x0 = 7 - (y - 3) * 6 / 8
+		var x1 = 20 + (y - 3) * 6 / 8
+		for x in range(x0, x1 + 1):
+			var ch = "r"
+			if y == 3:
+				ch = "R"
+			elif y == 11:
+				ch = "q"
+			elif y % 2 == 1:
+				ch = "q" if (x + y) % 3 == 0 else "r"
+			elif (x + y) % 4 == 1:
+				ch = "R"
+			var c = PAL[ch]
+			if x == x0:
+				c = c.lerp(PAL["R"], 0.5)
+			elif x >= x1 - 1:
+				c = _shade(c).lerp(c, 0.5)
+			img.set_pixel(x, y, c)
+	# A little chimney.
+	fill(img, 17, 1, 19, 4, "s")
+	fill(img, 16, 1, 20, 1, "S")
+	px(img, 19, 3, "d")
+	# The striped awning, sloping out over the counter, with a scalloped edge.
+	for y in range(13, 17):
+		for x in range(3 - (y - 13) / 2, 17 + (y - 13) / 2):
+			var red = ((x + 1) / 2) % 2 == 0
+			var c = PAL["f"] if red else PAL["i"]
+			if y == 13:
+				c = c.lerp(Color.WHITE, 0.15)
+			elif y == 16:
+				c = _shade(c).lerp(c, 0.4)
+			img.set_pixel(x, y, c)
+	for x in range(2, 19):   # the scallops
+		if x % 2 == 0:
+			img.set_pixel(x, 17, PAL["F"] if ((x + 1) / 2) % 2 == 0 else PAL["I"])
+	# The sign on a bracket by the door: a pig on a board.
+	fill(img, 22, 13, 26, 13, "w")
+	px(img, 23, 14, "M"); px(img, 26, 14, "M")
+	fill(img, 22, 15, 27, 18, "W")
+	fill(img, 22, 18, 27, 18, "w")
+	blit(img, _pig_grid([".VVQV", "VVVV+", ".X.X."]), 23, 15)
+	# The chopping block, a cleaver bitten into it.
+	fill(img, 25, 22, 29, 25, "W")
+	fill(img, 28, 22, 29, 25, "w")
+	fill(img, 25, 22, 29, 22, "p")
+	px(img, 26, 22, "P")
+	fill(img, 26, 19, 28, 21, "m")
+	px(img, 28, 21, "M")
+	fill(img, 29, 19, 30, 19, "b")
+	soft_outline(img)
+	# Grass at the foot.
+	for t in [[2, true], [16, false], [24, true]]:
+		var x = t[0]
+		px(img, x - 1, 26, "G")
+		px(img, x, 26, "l")
+		px(img, x, 25, "l")
+		px(img, x + 1, 26, "G")
+		if t[1]:
+			px(img, x + 1, 25, "l")
+			px(img, x - 1, 25, "G")
 	return img
 
 

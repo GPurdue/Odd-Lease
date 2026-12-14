@@ -445,6 +445,9 @@ func _run() -> void:
 		["smelter", hq_tile + Vector2i(-3, 4), 5, func(q): return clear_of_farm(q)],
 		["toolmaker", hq_tile + Vector2i(3, -4), 5, func(q): return clear_of_farm(q)],
 		["smokehouse", hq_tile + Vector2i(-4, 3), 9, func(q): return clear_of_farm(q)],
+		# Pigs for steady meat: a pig farm on wheat and water, and a butcher.
+		["pigfarm", hq_tile + Vector2i(5, 5), 9, func(q): return clear_of_farm(q)],
+		["butcher", hq_tile + Vector2i(1, 6), 9, func(q): return clear_of_farm(q)],
 	]
 	for c in chain:
 		await place_joined(c[0], c[1], c[2], c[3])
@@ -577,8 +580,10 @@ func _run() -> void:
 			regrowing += 1
 	check(wc_b.status != "no trees" or regrowing > 0, "woodcutter has trees, or saplings growing, after 345s (%s, %d saplings)" % [wc_b.status, regrowing])
 	print("produced: ", game.produced)
-	for g in ["water", "wheat", "flour", "bread", "stone", "fish", "meat", "rations", "coal", "ironore", "iron", "tools"]:
+	for g in ["water", "wheat", "flour", "bread", "stone", "fish", "meat", "rations", "coal", "ironore", "iron", "tools", "pig"]:
 		check(game.produced.get(g, 0) > 0, "%s was produced (%d)" % [g, game.produced.get(g, 0)])
+	var butchered = game.produced.get("butchered", 0)
+	check(butchered > 0 and butchered % 2 == 0, "the butcher made two meat from each pig (%d meat)" % butchered)
 	var idle = []
 	for id in game.buildings:
 		if not game.buildings[id].hq and not game.buildings[id].get("worker", false):

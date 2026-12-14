@@ -38,18 +38,19 @@ const SPEEDS = [[0.75, "x1", "speed1"], [3.0, "x3", "speed2"], [6.0, "x6", "spee
 const ZOOM_STEP = 1.1     # each scroll notch or zoom button press
 const DRAG_START = 10.0    # pixels a finger must move before a touch counts as a drag, not a tap
 
-const GOODS = ["log", "plank", "stone", "wheat", "flour", "water", "bread", "fish", "meat", "rations",
+const GOODS = ["log", "plank", "stone", "wheat", "flour", "water", "bread", "fish", "pig", "meat", "rations",
 		"coal", "ironore", "iron", "tools"]
 # In the order they are needed: wood first, then the food chain, then the quarry (its workers
 # eat bread), then the metal chain that makes the tools every new worker needs.
 const BUILDING_TYPES = ["woodcutter", "sawmill", "forester", "farm", "well", "mill", "bakery", "fisher", "hunter",
-		"smokehouse", "quarry", "watchtower", "storehouse", "coalmine", "ironmine", "smelter", "toolmaker"]
+		"pigfarm", "butcher", "smokehouse", "quarry", "watchtower", "storehouse", "coalmine", "ironmine", "smelter", "toolmaker"]
 # What each building takes in and gives out, shown as icons on its build button.
 const CHAINS = {
 	"woodcutter": [["tree_round"], ["log"]], "sawmill": [["log"], ["plank"]],
 	"forester": [[], ["sapling2"]], "farm": [[], ["wheat"]], "well": [[], ["water"]],
 	"mill": [["wheat"], ["flour"]], "bakery": [["flour", "water"], ["bread"]],
 	"fisher": [["pond"], ["fish"]], "hunter": [["tree_pine"], ["meat"]],
+	"pigfarm": [["wheat", "water"], ["pig"]], "butcher": [["pig"], ["meat", "meat"]],
 	"smokehouse": [["fish", "meat", "log"], ["rations"]],
 	"quarry": [["rock_small", "bread", "rations"], ["stone"]],
 	"coalmine": [["ore_coal", "bread", "rations"], ["coal"]],
@@ -70,6 +71,8 @@ const COSTS = {
 	"bakery": {"plank": 2, "stone": 2},
 	"fisher": {"plank": 2},
 	"hunter": {"plank": 2},
+	"pigfarm": {"plank": 3, "stone": 1},
+	"butcher": {"plank": 2, "stone": 1},
 	"smokehouse": {"plank": 2, "stone": 1},
 	"coalmine": {"plank": 3},
 	"ironmine": {"plank": 3},
@@ -82,6 +85,7 @@ const TITLES = {
 	"woodcutter": "Woodcutter", "forester": "Forester", "sawmill": "Sawmill", "quarry": "Quarry",
 	"well": "Well", "farm": "Farm", "mill": "Mill", "bakery": "Bakery",
 	"fisher": "Fisher", "hunter": "Hunter", "smokehouse": "Smokehouse",
+	"pigfarm": "Pig farm", "butcher": "Butcher",
 	"coalmine": "Coal mine", "ironmine": "Iron mine", "smelter": "Smelter", "toolmaker": "Toolmaker",
 	"watchtower": "Watchtower", "storehouse": "Storehouse",
 }
@@ -100,6 +104,7 @@ const BLURBS = {
 	"woodcutter": "build near trees", "forester": "plants trees around it",
 	"sawmill": "logs into planks", "quarry": "cuts stone, eats bread or rations",
 	"fisher": "build by water", "hunter": "build by a forest", "smokehouse": "fish or meat and a log into rations",
+	"pigfarm": "raises pigs on wheat and water", "butcher": "a pig into two meat",
 	"well": "draws water", "farm": "sows and harvests wheat",
 	"mill": "wheat into flour", "bakery": "flour and water into bread",
 	"coalmine": "on rock by coal, eats bread", "ironmine": "on rock by iron, eats bread",
@@ -112,6 +117,9 @@ const RECIPES = {
 	"sawmill": {"in": {"log": 1}, "out": "plank", "time": 5.0},
 	"mill": {"in": {"wheat": 1}, "out": "flour", "time": 6.0},
 	"bakery": {"in": {"flour": 1, "water": 1}, "out": "bread", "time": 8.0},
+	"pigfarm": {"in": {"wheat": 1, "water": 1}, "out": "pig", "time": 12.0},
+	# "n": how many it makes at a time (a pig gives two meat).
+	"butcher": {"in": {"pig": 1}, "out": "meat", "n": 2, "time": 9.0},
 	# "any": one of these as well (fish or meat).
 	"smokehouse": {"in": {"log": 1}, "any": ["fish", "meat"], "out": "rations", "time": 8.0},
 	"smelter": {"in": {"coal": 1, "ironore": 1}, "out": "iron", "time": 8.0},
@@ -121,7 +129,7 @@ const RECIPES = {
 const MINES = {"coalmine": ["coal", "coal"], "ironmine": ["iron", "ironore"]}
 # Large buildings also take the tiles either side and the one behind (their yard), so
 # nothing else can be built, planted or routed there.
-const LARGE = ["hq", "sawmill", "farm", "mill", "bakery", "smokehouse", "smelter", "toolmaker", "storehouse"]
+const LARGE = ["hq", "sawmill", "farm", "mill", "bakery", "pigfarm", "smokehouse", "smelter", "toolmaker", "storehouse"]
 const YARD = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1)]
 const NO_ROOM = "Not enough room for a large building"
 const MINE_RADIUS = 2
@@ -163,7 +171,7 @@ const STATUS_SHOWN = ["store full", "no trees", "no room", "no rocks", "needs fo
 const BUILD_TABS = [
 	["all", "All", "", []],
 	["res", "Resources", "log", ["woodcutter", "forester", "sawmill", "quarry", "storehouse"]],
-	["food", "Food & Farm", "wheat", ["farm", "well", "mill", "bakery", "fisher", "hunter", "smokehouse"]],
+	["food", "Food & Farm", "wheat", ["farm", "well", "mill", "bakery", "fisher", "hunter", "pigfarm", "butcher", "smokehouse"]],
 	["metal", "Mining & Metal", "tools", ["coalmine", "ironmine", "smelter", "toolmaker"]],
 	["def", "Defence", "shield_icon", ["watchtower"]],
 ]
@@ -266,9 +274,11 @@ const WORK_SOUNDS = {
 	"ironmine": ["working", "mine", 1.1],
 	"smelter": ["working", "furnace", 2.6],
 	"toolmaker": ["working", "anvil", 1.2],
+	"butcher": ["working", "chop", 2.2],
 }
 # Goals, in order: [kind, what, how many, text, reward, hint]. "build" counts finished buildings of
-# a type, "make" counts goods made since the start, "count" counts every finished building.
+# a type, "make" counts goods made since the start, "butcher" counts the meat butchers have
+# made, "count" counts every finished building.
 const GOALS = [
 	["build", "woodcutter", 1, "Build a woodcutter", {"log": 4}, "Put it near trees, then build a\nroad from its flag to the castle"],
 	["build", "sawmill", 1, "Build a sawmill", {"plank": 4}, "Anywhere on your roads:\nit turns logs into planks"],
@@ -288,6 +298,8 @@ const GOALS = [
 	["count", "", 20, "Have 20 buildings", {"tools": 3}, "Grow every chain: more of each\nbuilding makes more goods"],
 	["make", "plank", 100, "Make 100 planks", {"stone": 10}, "Add more woodcutters, foresters\nand sawmills"],
 	["make", "bread", 50, "Bake 50 bread", {"tools": 4}, "More farms, and a second mill\nand bakery"],
+	["make", "pig", 5, "Raise 5 pigs", {"plank": 6, "stone": 4}, "A pig farm feeds its pigs\nwheat and water"],
+	["butcher", "meat", 10, "Butcher 10 meat", {"tools": 3}, "A butcher makes two meat\nfrom every pig"],
 ]
 var goal_idx = 0
 # What the King says as each goal starts, in the same order as GOALS.
@@ -310,6 +322,8 @@ const KING_GOALS = [
 	"A fine realm is growing. Twenty buildings, my lord!",
 	"We will need far more planks. More woodcutters, foresters and sawmills.",
 	"And more bread for a growing people: more farms, mills and bakeries.",
+	"The hunters can only take what the forests give. A pig farm raises pigs on wheat and water, year in, year out.",
+	"Now a butcher, my lord, to turn those pigs into meat: two from every pig, and the smokehouse makes rations of it.",
 ]
 # What the King says as he hands over a goal's reward, in turn.
 const KING_PRAISE = [
@@ -1008,7 +1022,7 @@ func _update_info() -> void:
 		for g in r["in"]:
 			_info_good(g, "%d/%d" % [b.stock.get(g, 0), INPUT_KEEP])
 		_info_arrow()
-		_info_good(r.out, "")
+		_info_good(r.out, "x%d" % r.n if r.has("n") else "")
 	elif _is_store(b):   # the goods it holds most of
 		var held = b.stock.keys().filter(func(g): return b.stock[g] > 0)
 		held.sort_custom(func(x, y): return b.stock[x] > b.stock[y])
@@ -2678,6 +2692,8 @@ func _next_to_structure(q: Vector2i) -> bool:
 func _produce(b: Dictionary, good: String) -> void:
 	b.out.append(good)
 	produced[good] = produced.get(good, 0) + 1
+	if b.type == "butcher":   # counted apart too, for the butcher's goal
+		produced["butchered"] = produced.get("butchered", 0) + 1
 
 
 # Asks for deliveries so that `keep` of a good are in stock or on their way.
@@ -2711,7 +2727,8 @@ func _tick_workshop(b: Dictionary, dt: float) -> void:
 			b.stock[g] -= rec.in[g]
 		if alt != "":
 			b.stock[alt] -= 1
-		_produce(b, rec.out)
+		for i in rec.get("n", 1):
+			_produce(b, rec.out)
 
 
 # Fisher and hunter: one good every `period` seconds while their surroundings allow it.
@@ -3305,6 +3322,8 @@ func _draw_building(b: Dictionary) -> void:
 		if b.type == "mill":
 			var frame = int(anim_t * 6.0) % 4 if b.status == "working" else 0
 			_spr("mill_sails%d" % frame, foot)
+		if b.type == "pigfarm":
+			_draw_pen(b, foot)
 		return
 	# Under construction: the building rises out of its scaffold.
 	var t: Texture2D = art.tex[b.type]
@@ -3323,6 +3342,40 @@ func _draw_building(b: Dictionary) -> void:
 		got += mini(b.have.get(k, 0), COSTS[b.type][k])
 		need += COSTS[b.type][k]
 	_bar(p + Vector2(0, -40), (0.5 + 0.5 * frac) if b.constructing else 0.5 * float(got) / float(need))
+
+
+# The pigs in the pig farm's pen: a sow, plus one more for each lot of wheat and water in
+# stock (the pigs being fattened), up to three. Each keeps to its own part of the mud,
+# ambling from spot to spot and stopping a while to root about; one leaves the pen as each
+# pig is sent off.
+func _draw_pen(b: Dictionary, foot: Vector2) -> void:
+	var t: Texture2D = art.tex["pigfarm"]
+	var top_left = ((foot - Vector2(t.get_width() * PIX / 2.0, t.get_height() * PIX)) / PIX).round() * PIX
+	var pen: Rect2i = art.PEN
+	var n = clampi(1 + mini(b.stock.get("wheat", 0), b.stock.get("water", 0)), 1, 3)
+	var pigs = []
+	for i in n:
+		var k = b.id * 31 + i * 7
+		# The sow at the back on the left, the next pig at the front on the right, the piglet
+		# anywhere in between: [first x, how far it roams, y].
+		var strip = [[0, 6, 1], [pen.size.x - 6, 6, 8], [0, pen.size.x, 4]][i]
+		var at = anim_t / (4.0 + i * 1.3) + i * 0.37 + b.id * 0.13   # one leg of its amble per unit
+		var leg = int(floorf(at))
+		var spot = func(j: int) -> Vector2:
+			return Vector2(pen.position.x + strip[0] + art._hash(k, j) % (strip[1] + 1), pen.position.y + strip[2] - art._hash(k + 1, j) % 2)
+		var a: Vector2 = spot.call(leg)
+		var c: Vector2 = spot.call(leg + 1)
+		var walk = clampf((at - leg - 0.5) / 0.5, 0.0, 1.0)   # rests for the first half of each leg
+		var p = a.lerp(c, walk * walk * (3.0 - 2.0 * walk)).round()
+		var moving = walk > 0.0 and walk < 1.0 and a != c
+		var name = ("pig_walk%d" if i < 2 else "piglet_walk%d") % (int(anim_t * 5.0) % 2 if moving else 0)
+		# Faces the way it is going; standing still, it turns round now and then.
+		var left = c.x < a.x if a.x != c.x else art._hash(k + 2, leg) % 2 == 0
+		pigs.append([p.y, name, left, top_left + (p + Vector2(0.5, 1.0)) * PIX])
+	pigs.sort_custom(func(x, y): return x[0] < y[0])
+	for pg in pigs:
+		_spr(pg[1], pg[3], pg[2])
+	_spr("pigfarm_fence", foot)
 
 
 func _draw_flag(fp: Vector2i) -> void:
@@ -3845,6 +3898,8 @@ func _goal_progress(g: Array) -> int:
 			return n
 		"make":
 			return produced.get(g[1], 0)
+		"butcher":
+			return produced.get("butchered", 0)
 		"wastes":
 			for t in wastes:
 				if owned.has(t):
@@ -3880,8 +3935,9 @@ func _update_goal() -> void:
 		var pic = g[1] if g[1] != "" else "hq"
 		if g[1] == "mill":
 			pic = "mill_icon"
-		goal_icon.set_meta("small", art.scaled(pic, 1 if g[0] != "make" else 2))
-		goal_icon.set_meta("big", art.scaled(pic, (1 if pic in ["mill_icon", "hq"] else 2) if g[0] != "make" else 4))
+		var good = g[0] in ["make", "butcher"]   # a good's small icon, shown bigger
+		goal_icon.set_meta("small", art.scaled(pic, 2 if good else 1))
+		goal_icon.set_meta("big", art.scaled(pic, 4 if good else (1 if pic in ["mill_icon", "hq"] else 2)))
 		_apply_goal_fold()
 		for c in goal_reward.get_children():
 			c.queue_free()
@@ -4015,8 +4071,8 @@ func _demo_tapped() -> void:
 # where it can work, each finished, staffed and joined to the roads, and a full HQ.
 func _build_demo() -> void:
 	var hq = buildings[hq_id]
-	hq.stock = {"log": 20, "plank": 80, "stone": 40, "bread": 20, "rations": 10, "fish": 4, "meat": 4,
-		"water": 10, "wheat": 10, "flour": 10, "coal": 10, "ironore": 10, "iron": 6, "tools": 30}
+	hq.stock = {"log": 20, "plank": 80, "stone": 40, "bread": 20, "rations": 10, "fish": 4, "meat": 4, "pig": 2,
+		"water": 16, "wheat": 20, "flour": 10, "coal": 10, "ironore": 10, "iron": 6, "tools": 30}
 	var joined = {hq.flag: true}
 	for kind in ["coal", "iron"]:
 		var seam = Vector2i(-1, -1)
@@ -4054,6 +4110,11 @@ func _build_demo() -> void:
 				need = func(p): return water.keys().any(func(w): return owned.has(w) and _dist(w, p) < FISH_RADIUS)
 			"farm":
 				need = func(p): return _demo_room(p) >= 9
+			"pigfarm", "butcher":   # nothing just past the pen's fence, and the butcher near the pigs
+				var pf = buildings.values().filter(func(o): return o.type == "pigfarm")
+				if t == "butcher" and not pf.is_empty():
+					anchor = pf[0].pos
+				need = func(p): return [Vector2i(-2, 0), Vector2i(2, 0)].all(func(d): return occ.get(p + d, "") != "building")
 			"coalmine", "ironmine":
 				var kind = "coal" if t == "coalmine" else "iron"
 				var list = ores.keys().filter(func(o): return ores[o].type == kind)
@@ -4123,6 +4184,9 @@ func _demo_site(type: String, anchor: Vector2i, need: Callable, check_only: bool
 			for dx in range(-1, 2):
 				if occ.get(p + Vector2i(dx, dy), "") in ["building", "flag", "field"] and Vector2i(dx, dy) != Vector2i(0, 1):
 					crowded = true
+		for dx in [-1, 1]:   # nor right beside a large building's yard, over its sprite
+			if occ.get(p + Vector2i(dx, 0), "") == "yard":
+				crowded = true
 		if crowded:
 			continue
 		if check_only:
